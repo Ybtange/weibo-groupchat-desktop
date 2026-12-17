@@ -1,0 +1,5 @@
+# 运行依赖（Python 3.10+；Qt 主入口还需 requirements-web.txt）
+# 安装：python -m pip install -r requirements.txt
+# 路径 B 的 Qt/WebEngine 新入口另需：python -m pip install -r requirements-web.txt
+requests>=2.28,<3
+Pillow>=9.0,<13

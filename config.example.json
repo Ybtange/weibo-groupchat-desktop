@@ -1,0 +1,64 @@
+{
+  "cookie": "SUB=...; SUBP=...; SSOLoginState=...; WBPSESS=...",
+  "groups": [
+    {
+      "name": "群名称（须与微博中显示完全一致）",
+      "id": "纯数字群 ID"
+    }
+  ],
+  "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "referer": "https://api.weibo.com/chat",
+  "api_url": "https://api.weibo.com/webim/groupchat/query_messages.json",
+  "extra_params": {},
+  "extra_headers": {},
+  "send_api_url": "https://api.weibo.com/webim/groupchat/send_message.json",
+  "send_payload_mode": "form",
+  "send_fids_format": "json",
+  "max_send_media": 1,
+  "media_upload_url": "",
+  "upload_file_field": "file",
+  "upload_fid_field": "fid",
+  "extra_upload_params": {},
+  "extra_send_params": {},
+  "max_message_length": 2000,
+  "poll_max_mid": "0",
+  "max_poll_pages": 4,
+  "realtime_poll_seconds": 60,
+  "max_api_requests_per_hour": 180,
+  "history_sync_interval_minutes": 60,
+  "page_size": 50,
+  "request_delay_seconds": [
+    3,
+    8
+  ],
+  "long_rest_every_requests": 20,
+  "long_rest_seconds": [
+    30,
+    60
+  ],
+  "cooldown_minutes": 60,
+  "max_pages_per_run": 40,
+  "llm": {
+    "enabled": false,
+    "provider": "openai-compatible",
+    "base_url": "",
+    "model": "",
+    "api_key": "",
+    "allowed_hosts": [],
+    "timeout_seconds": 60,
+    "max_input_chars": 120000,
+    "allow_private_host": false,
+    "_llm_note": "AI 一键分析的可选模型接口。凭据（api_key）只由后端 llm_client 读取，绝不进入前端数据面、日志或异常；接口必须 HTTPS/443，主机需列入 allowed_hosts（留空时仅允许 base_url 自身的主机）；默认拒绝回环/内网地址。base_url 可填官网口径（无路径或仅 /v1 时自动补 /chat/completions）或完整端点；llm.temperature 默认 0.2，设为 null 则不发送该字段以适配推理模型。每次分析都需本人在界面二次确认，无需额外配置 AI 权限字段。"
+  },
+  "safety": {
+    "only_own_groups": true,
+    "stop_on_unknown_response": true,
+    "allow_realtime_poll": false,
+    "allow_message_sending": false,
+    "note": "默认禁止自动同步、发言和模型外发；未经授权不得联网使用。",
+    "auto_receive_on_start": false,
+    "no_message_sending": true
+  },
+  "max_profile_lookups_per_run": 100,
+  "_comment": "仅供离线审查。勿提交配置、群信息或任何凭据。"
+}

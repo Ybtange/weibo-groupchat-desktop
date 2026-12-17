@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>微博群聊客户端</title>
+<style>
+/*__STYLE__*/
+</style>
+</head>
+<body>
+<!--__ICONS__-->
+
+<div class="brandbar"></div>
+<div class="window">
+  <div class="body">
+    <!-- 图标导航条：只保留真实有绑定的面板开关与静态安全标识 -->
+    <div class="rail">
+      <button type="button" class="logo" id="btnLogin" title="本地扫码登录" aria-label="本地扫码登录" aria-haspopup="dialog" aria-controls="loginModal">
+        <svg class="ic lg" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5"/>
+          <path d="M7 7h3v3H7zM14 7h3v3h-3zM7 14h3v3H7zM14 14h3v3m-3 0h.1"/>
+        </svg>
+      </button>
+      <div class="nav on" aria-disabled="true" title="当前视图：群聊消息"><svg class="ic"><use href="#i-chat"/></svg></div>
+      <div class="nav toggled" id="btnToggleAi" role="button" aria-pressed="true"
+           title="显示 / 隐藏右侧 AI 总结助手（窄窗口为抽屉）"><svg class="ic"><use href="#i-spark"/></svg></div>
+      <div class="rail-sp"></div>
+      <div class="rail-mark" title="本地客户端 · 不监听端口 · 凭据不出后端">
+        <svg class="ic sm"><use href="#i-shield"/></svg></div>
+    </div>
+
+    <!-- 会话列表 -->
+    <div class="list">
+      <div class="list-head">
+        <div class="list-title">群聊归档 <span class="cnt" id="groupCount">—</span></div>
+        <div class="search"><svg class="ic sm"><use href="#i-search"/></svg>
+          <input id="groupFilter" placeholder="筛选群聊" autocomplete="off"></div>
+      </div>
+      <div class="group-label">本地会话</div>
+      <div class="list-scroll" id="groupList"><div class="empty">正在读取本地库…</div></div>
+    </div>
+
+    <!-- 消息主区 -->
+    <div class="main">
+      <div class="chat-head">
+        <div class="head-av" id="headAv">群</div>
+        <div class="head-txt">
+          <div class="head-name" id="headName">—</div>
+          <div class="head-sub" id="headSub">本地归档 · 读取中</div>
+        </div>
+        <div class="head-actions">
+          <select id="receiveMode" aria-label="接收模式" title="默认全文接收，可能影响其他设备同步；手动暂停后重启仍保持暂停"><option value="full" selected>全文接收</option><option value="paused">暂停接收</option></select>
+          <div class="live" id="liveState" role="status" title="自动接收状态"><span class="pulse"></span><span class="live-txt">自动接收中</span></div>
+          <button type="button" class="icon-btn" id="btnSync" title="立即从微博拉取新消息（受请求预算限制）" aria-label="立即从微博拉取新消息（受请求预算限制）"><svg class="ic sm"><use href="#i-arrow"/></svg></button>
+          <button type="button" class="icon-btn" id="btnExportHead" title="导出分析语料留档" aria-label="导出本群分析语料"><svg class="ic sm"><use href="#i-export"/></svg></button>
+        </div>
+      </div>
+      <div class="msgs" id="msgs"><div class="empty">正在读取消息…</div></div>
+      <div class="jump-anchor"><button id="jumpLatest" hidden aria-live="polite">回到最新</button></div>
+      <div class="composer">
+        <div class="compose-box">
+          <div class="compose-tools">
+            <button class="icon-btn" id="btnFace" title="微博表情" aria-label="微博表情"><svg class="ic sm" viewBox="0 0 24 24" stroke="currentColor" fill="none"><circle cx="12" cy="12" r="9"/><path d="M8 14q4 5 8 0M9 9v2m6-2v2"/></svg></button>
+            <button type="button" class="icon-btn" id="btnAttach" title="选择本地素材" aria-label="选择本地素材"><svg class="ic sm"><use href="#i-image"/></svg></button>
+            <button type="button" class="icon-btn" id="btnHistory" title="搜索本群记录 (Ctrl+F)" aria-label="搜索本群记录"><svg class="ic sm"><use href="#i-search"/></svg></button>
+            <dialog id="historyDialog" class="reading" aria-labelledby="historyTitle">
+              <header><strong id="historyTitle">搜索本群记录</strong><button type="button" class="btn-line" id="closeHistory">关闭</button></header>
+              <form id="historyForm"><input id="historyTerm" type="search" aria-label="关键词或昵称" maxlength="120" placeholder="正文关键词或昵称" autocomplete="off"><input type="date" id="historyDay" aria-label="消息日期"><button class="btn-line">查找</button></form>
+              <div id="historyHint" role="status">只查本机归档，不搜索引用原文</div>
+              <div id="hits"></div><button class="btn-line" id="moreHits" hidden>更多匹配</button>
+            </dialog>
+            <button id="previewAttachment" type="button" hidden aria-label="放大查看待发送图片"><img alt=""><span></span></button>
+            <button id="removeAttachment" type="button" hidden title="移除附件"></button>
+            <div class="sp"></div>
+            <span class="tip" id="composeTip" role="status">本地归档 · 发言仅由本人逐条点击触发</span>
+          </div>
+          <div class="compose-row">
+            <textarea id="sendText" placeholder="输入消息…（Enter 发送，Shift+Enter 换行）"></textarea>
+            <button type="button" class="send" id="btnSend" title="发送（单次外发，不做本地回显）" aria-label="发送（单次外发，不做本地回显）"><svg class="ic sm"><use href="#i-send"/></svg></button>
+          </div>
+        </div>
+        <!-- 附件素材面板：挂在 composer 内做绝对定位，随窗口拉伸一起移动 -->
+        <div class="popover" id="facePanel" hidden>
+          <div class="pop-head"><b>微博表情</b><span id="faceHint">点击插入</span></div>
+          <div id="faceGrid"></div>
+        </div>
+        <div class="popover" id="attachPanel" hidden>
+          <div class="pop-head"><b>本地素材库</b><span id="attachHint">单张 ≤ 5 MB</span>
+            <button type="button" class="icon-btn" id="btnAttachClose" title="关闭素材面板" aria-label="关闭素材面板"><svg class="ic sm"><use href="#i-close"/></svg></button></div>
+          <button type="button" id="pickPicture" aria-label="打开文件夹选择图片">
+            <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3 18V5a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v3M3 19l3-9h16l-3 9z"/></svg>
+            <strong>点击选择本地图片</strong><small>JPG、PNG、GIF、WebP、BMP</small>
+          </button>
+        </div>
+      </div>
+      <div class="readonly">
+        <span class="pill" title="凭据不出后端、不监听网络端口；AI 分析需每次确认后外发语料">本地安全模式</span>
+        <span id="footStatus">正在连接本地桥接…</span>
+        <span class="sp"></span>
+        <span class="safe-tail"><svg class="ic sm"><use href="#i-shield"/></svg>
+          <span>不监听端口 · 凭据不出后端</span></span>
+      </div>
+    </div>
+
+    <!-- AI 总结助手：统计概览置顶 → 分析结果（含维度说明）→ AI分析范围 → 补充命令 → AI一键分析 -->
+    <div class="ai" id="aiPanel">
+      <div class="ai-head">
+        <div class="ai-logo"><svg class="ic sm"><use href="#i-spark"/></svg></div>
+        <div><div class="ai-title">AI总结助手</div><div class="ai-sub" id="aiSub">未配置模型 · 外发需确认</div></div>
+      </div>
+      <div class="ai-body">
+        <div class="section-card compact" id="statCard">
+          <div class="card-head">统计概览 <span class="more">本地库</span></div>
+          <div id="statList"></div>
+        </div>
+        <div class="section-card" id="resultCard">
+          <div class="card-head"><strong id="resultHeading">AI 分析结果</strong>
+            <span class="head-tools">
+              <button class="head-btn" id="btnModelSettings" title="模型设置" aria-label="模型设置"><svg class="ic sm"><use href="#i-settings"/></svg></button>
+            </span>
+          </div>
+          <div id="resultMeta">未运行</div>
+          <div id="reportAge" hidden role="status"></div>
+          <div class="result-body" id="resultText">
+            <ol class="result-tips">
+              <li>配置模型后点「AI一键分析」；结果只显示在这里，不自动落盘。</li>
+              <li>分析维度默认包含要点概览；正文按主题分类，具体话题包含不同观点及总结；</li>
+              <li>链接与资料、风险项、待核实项以附注标注</li>
+            </ol>
+          </div>
+          <dialog class="reading" id="reportReader" aria-labelledby="readerTitle">
+            <header><strong id="readerTitle">AI 分析结果</strong><button id="readerMode" class="btn-line" aria-pressed="false">查看原文</button><button class="btn-line" id="closeReader">关闭</button></header>
+            <div id="readerMeta"></div>
+            <div id="readerLayout"><nav id="readerOutline" aria-label="报告目录" hidden></nav><article id="readerText" tabindex="0"></article></div>
+          </dialog>
+          <div class="result-actions">
+            <button class="btn-line" id="btnRead" disabled title="在当前窗口展开报告">展开阅读</button>
+            <button class="btn-line" id="btnResultCopy" title="复制本次分析结果">复制结果</button>
+            <button class="btn-line" id="btnResultSave" title="保存本次分析结果到 exports/">保存结果</button>
+          </div>
+        </div>
+        <div class="section-card">
+          <div class="card-head">AI分析范围</div>
+          <div class="scope-row scope-dates"><button type="button" id="scopeFrom" aria-haspopup="dialog" aria-describedby="scopeHours"></button><span>至</span><button type="button" id="scopeTo" aria-haspopup="dialog" aria-describedby="scopeHours"></button></div>
+          <div id="scopeHours">统计时间为当天4:00到次日3:59</div>
+          <dialog id="scopePicker" aria-labelledby="calendarTitle">
+            <header><b id="calendarTitle"></b><button type="button" id="calendarClose">关闭</button></header>
+            <div class="month-nav"><button id="prevMonth" aria-label="上个月">‹</button><strong id="monthText" aria-live="polite"></strong><button id="nextMonth" aria-label="下个月">›</button></div>
+            <div class="days" id="calendarDays"></div>
+            <button id="resetDay">回到今天（重置起止日期）</button>
+          </dialog>
+          <div class="scope-row"><label>口径</label><select id="scopeMode">
+            <option value="own">不含引用原文</option><option value="full">含引用原文</option></select>
+            <input type="text" id="scopeKeywords" placeholder="关键词，逗号分隔"></div>
+          <button class="btn-line ghost" id="btnExportCorpus" title="导出分析语料留档（仅写本机，不外发）">导出语料留档</button>
+        </div>
+      </div>
+      <div class="ai-foot">
+        <div class="ai-compose">
+          <textarea id="aiText" rows="3" placeholder="补充命令，如：重点看争议，用表格输出"></textarea>
+        </div>
+        <button class="primary" id="btnAnalyze" title="按 AI分析范围调用模型（会外发语料）">AI一键分析</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 本地扫码登录弹层 -->
+<div class="modal" id="loginModal" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><b><svg class="ic sm"><use href="#i-shield"/></svg>本地扫码登录</b>
+      <button type="button" class="icon-btn" id="btnLoginClose" title="关闭登录弹层" aria-label="关闭登录弹层"><svg class="ic sm"><use href="#i-close"/></svg></button></div>
+    <img id="qrImg" alt="微博登录二维码">
+    <div class="modal-note" id="loginNote">正在申请二维码…</div>
+    <div class="modal-foot">纯 HTTP 出码，不启动浏览器、不接受账号密码；凭据只写入本机 config.json。</div>
+  </div>
+</div>
+
+<!-- 模型设置弹层：api_key 单向写入，绝不回显 -->
+<div class="modal" id="modelModal" hidden>
+  <div class="modal-card wide">
+    <div class="modal-head"><b><svg class="ic sm"><use href="#i-settings"/></svg>模型设置</b>
+      <button type="button" class="icon-btn" id="btnModelClose" title="关闭模型设置" aria-label="关闭模型设置"><svg class="ic sm"><use href="#i-close"/></svg></button></div>
+    <div class="form-row"><label>接口地址</label><input id="modelBaseUrl" placeholder="https://… （base_url 或完整端点均可）" autocomplete="off"></div>
+    <div class="form-row"><label>模型名称</label><input id="modelName" placeholder="例如 gpt-4o-mini" autocomplete="off"></div>
+    <div class="form-row"><label>API 密钥</label><input id="modelKey" type="password" placeholder="仅同域可留空沿用，换域须重填" autocomplete="off"></div>
+    <div class="form-row"><label>超时（秒）</label><input id="modelTimeout" type="number" min="10" max="180" value="60"></div>
+    <div class="modal-note" id="modelNote">尚未保存密钥</div>
+    <button class="primary modal-primary" id="btnModelSave">保存设置</button>
+    <ol class="spec-list" id="modelSpec" title="模型接口接入说明（唯一编号说明）">
+      <li>端点兼容 OpenAI <code>chat/completions</code> + Bearer 认证即可接入国内外主流模型（DeepSeek、通义千问、GLM、Kimi、豆包、OpenAI、Gemini 兼容层等）。接口地址填 base_url 或完整端点；无路径或仅 /v1 时自动补 <code>/chat/completions</code>，其它路径原样保留。</li>
+      <li>暂不兼容原生协议（Anthropic Messages、Gemini generateContent、Azure 旧版 api-key、AK/SK 签名）与本地 http:// 端点；默认 temperature=0.2，<code>llm.temperature</code> 可调整或设为 null 省略。</li>
+      <li>出口限制：仅 HTTPS / 443、禁重定向与 userinfo；llm.allowed_hosts 留空时默认只放行接口地址自身的主机；默认拒绝回环 / 内网。</li>
+      <li>密钥只写入本机 config.json，不会回显到界面、不进入前端数据面；微博 Cookie 绝不走模型出口。仅在手动配置模型后可使用。每次分析仍需二次确认，可展开查看本次外发内容。</li>
+    </ol>
+  </div>
+</div>
+
+<!-- 每次分析的二次确认弹层 -->
+<div class="modal" id="confirmModal" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><b><svg class="ic sm"><use href="#i-spark"/></svg>确认 AI 分析</b>
+      <button type="button" class="icon-btn" id="btnConfirmCancel" title="取消本次分析" aria-label="取消本次分析"><svg class="ic sm"><use href="#i-close"/></svg></button></div>
+    <div class="modal-note confirm-text" id="confirmText">正在核对分析范围…</div>
+    <details id="snapshotDetails"><summary>查看本次实际外发语料和系统指令</summary><pre id="snapshotBody"></pre></details>
+    <button class="primary modal-primary" id="btnConfirmOk">确认并外发分析</button>
+    <div class="modal-foot">每次分析都需本人确认；语料只发给已配置的模型端点，微博 Cookie 绝不外发。</div>
+  </div>
+</div>
+
+<div class="modal" id="receiveNotice" hidden><div class="modal-card" role="dialog" aria-label="确认接收全文">
+  <b>恢复全文接收？</b>
+  <div class="modal-note">将查询已配置群的消息详情，发送后也会核对回流。微博可能更新账号已读状态或影响手机离线同步。重启后继续全文接收，直到手动暂停。</div>
+  <button class="primary modal-primary" id="receiveYes">确认接收全文</button><button id="receiveNo">取消</button>
+</div></div>
+<!-- 原图灯箱 -->
+<div class="modal lightbox" id="lightboxModal" hidden>
+  <div class="lightbox-body">
+    <button type="button" class="icon-btn lightbox-close" id="btnLightboxClose" title="关闭预览" aria-label="关闭预览"><svg class="ic sm"><use href="#i-close"/></svg></button>
+    <img id="lightboxImg" alt="本地缓存原图">
+    <video id="lightboxVideo" controls preload="metadata" hidden></video>
+  </div>
+</div>
+
+<script>
+/*__QWEBCHANNEL_JS__*/
+</script>
+<script>
+/*__APP_JS__*/
+</script>
+</body>
+</html>
