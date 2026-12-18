@@ -2,41 +2,58 @@
 
 # Weibo Chat Desktop
 
-**Read archived group chats, find a message in context and review the text proposed for model analysis.**
+Read locally archived Weibo group chats on Windows. Find messages in context, then filter by date or keyword to export or summarize a conversation.
 
-Windows x64 · Python 3.13 · Qt WebEngine · v0.1.0 source review edition
+[简体中文](README.md) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 
-[简体中文](README.md) · [Privacy](PRIVACY.md) · [Licensing](THIRD_PARTY_NOTICES.md) · [Security](SECURITY.md)
+> **Unofficial project for offline review only.** The code uses undocumented Weibo APIs. Written permission from Weibo has not been verified. Use fictional data offline, not a real account. See the [disclaimer](DISCLAIMER.md).
 
-**Unreleased source review snapshot for Windows. Unofficial, not endorsed by Weibo.**
+![Sample book club chat with group list, messages and analysis controls](docs/assets/reader.png)
 
-A Qt desktop reader for local SQLite archives, with search, quoted messages and optional analysis through a compatible model provider. No account, chat history or hosted model is included.
+## Features
 
-![Fictional book club, message timeline and analysis controls](docs/assets/reader.png)
+- **Read** messages, quotes and attachments. Zoom and pan images or preview videos.
+- **Search** the current group's archive with `Ctrl+F`. Select a result to see the surrounding messages.
+- **Export** selected messages to a local file, or **summarize** them with a service compatible with OpenAI Chat Completions.
 
-## Follow a conversation
+Search uses calendar days. Each analysis day runs from 04:00 to 03:59 the next morning, local time.
 
-1. **Read.** Select a group to see messages and quotes. Open an image to zoom with the wheel, drag, double-click or return to native size. The viewer can reuse the most recent image for about 30 seconds. Closing it does not clear disk caches.
-2. **Find context.** Press `Ctrl+F` in a group. The example below searches for `书签` (bookmark). Select a hit to return to the original message. Search covers archived messages only.
-3. **Review before sharing.** Select dates and keywords on the right. Local export does not require a model call. Expand the disclosure in `确认 AI 分析` to inspect the proposed instructions and message text. The snapshot is single-use and expires after about five minutes. Temporary identifiers do not anonymize names or text.
+<details>
+<summary>Search example: finding a discussion about bookmarks</summary>
 
-![Finding a bookmark discussion in local history](docs/assets/search.png)
+![Search results for 书签 (bookmark) in the sample chat](docs/assets/search.png)
 
-The interface is in Simplified Chinese. Both screenshots use an in-memory fixture. Names and messages are fictional. The source package does not preload these conversations. The AI-assisted icon is not an official Weibo logo.
+</details>
 
-## Offline review
+## Install and run
 
-Use a clean Windows x64 directory with Python 3.13. Testing so far used an existing Python 3.13.1 environment. A fresh install was interrupted while downloading Qt (about 256 MB for Qt dependencies); other Python versions and the full clean install are not yet verified. Use the same interpreter for installation and launch. Package installation requires a package index. Disconnect before testing. Do not copy personal configuration or data into this checkout.
+Use Windows x64 and Python 3.13. Extract the source into a new folder. Open PowerShell there and install the dependencies online:
 
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-web.txt
-.\.venv\Scripts\python.exe -m unittest discover -s tests -q
-.\.venv\Scripts\python.exe web_app.py
+.\.venv\Scripts\python.exe -m pip check
 ```
 
-The example disables automatic polling, sending and model analysis. **This is not a network sandbox.** Unofficial platform adapters remain in the source. No written permission has been verified. Do not activate them pending review of the [service agreement](https://weibo.com/signup/v5/protocol). System IDs are synthetic. Cross-device read effects remain unresolved.
+Disconnect from the network, then double-click `launch_web.vbs` or run `.\.venv\Scripts\python.exe web_app.py`. The interface is in Simplified Chinese. The fictional chats shown above are not included.
 
-History uses calendar dates. Analysis days begin at 04:00 local time. Before any authorized model use, review the exact proposed prompt and text, the endpoint and provider retention practices. Local files can include plain-text credentials and personal content. Never attach them to issues.
+## Data and privacy
 
-Apache-2.0 covers eligible project code only. Platform rights, third-party libraries and chat content are excluded. See [release blockers](ROADMAP.md) and [contribution rules](CONTRIBUTING.md).
+- `config.json` may contain plain-text credentials. Keep it and the archives in `data/` private. Review exports before sharing.
+- The sample configuration disables polling, automatic reception, sending and AI analysis. It does not block network access. Fetching full messages may affect read status or offline delivery on other devices.
+- Local exports do not call a model. Before each AI request, review the endpoint, instructions and full text. Only confirmation sends the request. Names and messages may still identify people.
+
+<details>
+<summary>Development and testing</summary>
+
+Qt communicates with Python via `QWebChannel` without opening a listening port. Polling and media downloads share a per-account request limit. Run tests offline without personal settings:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -q
+```
+
+[Contributing](CONTRIBUTING.md) · [Release checklist](ROADMAP.md)
+
+</details>
+
+Project code: [Apache-2.0](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md). The AI-assisted icon is not an official Weibo logo.
