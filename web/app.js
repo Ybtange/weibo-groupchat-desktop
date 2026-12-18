@@ -535,16 +535,104 @@
     }
     return m;
   }
+  // Only retain the last source for a short reopen window; never cache a gallery.
+  var viewer = {scale:1, fit:1, x:0, y:0, drag:null, release:0, focus:null};
+  function imageActive() {
+    return !$('lightboxModal').hidden && !$('imageStage').hidden && !$('lightboxImg').hidden;
+  }
+  function paintImage() {
+    var a=viewer, img=$('lightboxImg');
+    var dx=Math.max(0,(img.naturalWidth*a.scale-a.w)/2);
+    var dy=Math.max(0,(img.naturalHeight*a.scale-a.h)/2);
+    a.x=Math.max(-dx,Math.min(dx,a.x)); a.y=Math.max(-dy,Math.min(dy,a.y));
+    img.style.transform='translate('+a.x+'px,'+a.y+'px) scale('+a.scale+')';
+    img.classList.toggle('pan',dx>0 || dy>0);
+    $('zoomValue').textContent=Number((a.scale*100).toFixed(a.scale<0.1?2:0))+'%';
+    $('zoomOut').disabled=a.scale<=a.min; $('zoomIn').disabled=a.scale>=8;
+  }
+  function fitImage() {
+    var img=$('lightboxImg'), stage=$('imageStage'), a=viewer;
+    if (!imageActive() || !img.naturalWidth) return;
+    a.w=stage.clientWidth; a.h=stage.clientHeight;
+    a.fit=Math.min(1,a.w/img.naturalWidth,a.h/img.naturalHeight);
+    a.min=Math.min(.1,a.fit); a.scale=a.fit; a.x=a.y=0; a.drag=null;
+    paintImage();
+  }
+  function zoomImage(value, point) {
+    if (!imageActive()) return;
+    var a=viewer, next=Math.max(a.min,Math.min(8,value)), ratio=next/a.scale;
+    var x=0,y=0;
+    if(point){
+      var r=$('imageStage').getBoundingClientRect();
+      x=point.clientX-r.left-r.width/2; y=point.clientY-r.top-r.height/2;
+    }
+    a.x=x+(a.x-x)*ratio; a.y=y+(a.y-y)*ratio; a.scale=next; a.drag=null;
+    paintImage();
+  }
   function openImage(uri) {
-    var v = $('lightboxVideo');
-    v.pause(); v.removeAttribute('src'); v.hidden = true;
-    $('lightboxImg').hidden = false;
-    $('lightboxImg').src = uri;
-    $('lightboxModal').hidden = false;
+    if (!uri) return;
+    var v=$('lightboxVideo'), img=$('lightboxImg'), stage=$('imageStage');
+    clearTimeout(viewer.release);
+    if (!v.hidden) { v.pause(); v.removeAttribute('src'); v.hidden=true; }
+    if ($('lightboxModal').hidden) viewer.focus=document.activeElement;
+    $('lightboxModal').hidden=false; stage.hidden=false;
+    $('btnLightboxClose').focus({preventScroll:true});
+    function ready(){
+      if (stage.hidden || $('lightboxModal').hidden || img.getAttribute('src')!==uri || !img.naturalWidth) return;
+      $('imageStatus').hidden=true; img.hidden=false; $('imageTools').hidden=false; fitImage();
+    }
+    if (img.getAttribute('src')===uri && img.complete && img.naturalWidth) { ready(); return; }
+    img.hidden=true; $('imageTools').hidden=true; $('imageStatus').hidden=false;
+    $('imageStatus').textContent='正在加载图片…';
+    img.onload=ready;
+    img.onerror=function(){ $('imageStatus').textContent='图片加载失败，请关闭后重试'; };
+    img.src=uri;
+  }
+  function hideImage() {
+    viewer.drag=null;
+    var img=$('lightboxImg'); img.onload=img.onerror=null;
+    $('imageStage').hidden=true; $('imageTools').hidden=true;
+    clearTimeout(viewer.release);
+    if (img.hasAttribute('src')) viewer.release=setTimeout(function(){img.removeAttribute('src');},30000);
+  }
+  function bindImageViewer() {
+    var img=$('lightboxImg'), stage=$('imageStage'), a=viewer;
+    $('zoomIn').onclick=function(){zoomImage(a.scale*1.25);};
+    $('zoomOut').onclick=function(){zoomImage(a.scale/1.25);};
+    $('zoomFit').onclick=fitImage;
+    $('zoomActual').onclick=function(){zoomImage(1);};
+    stage.addEventListener('wheel',function(e){
+      e.preventDefault(); if(e.deltaY) zoomImage(a.scale*(e.deltaY<0?1.2:1/1.2),e);
+    },{passive:false});
+    img.ondblclick=function(e){
+      if(Math.abs(a.scale-a.fit)<.000001) zoomImage(a.fit<1?1:2,e); else fitImage();
+    };
+    img.onpointerdown=function(e){
+      if(e.button!==0 || !img.classList.contains('pan')) return;
+      img.setPointerCapture(e.pointerId); a.drag={id:e.pointerId,x:e.clientX-a.x,y:e.clientY-a.y};
+    };
+    img.onpointermove=function(e){
+      if(!a.drag || e.pointerId!==a.drag.id) return;
+      a.x=e.clientX-a.drag.x; a.y=e.clientY-a.drag.y; paintImage();
+    };
+    img.onlostpointercapture=img.onpointercancel=img.onpointerup=function(){a.drag=null;};
+    window.addEventListener('resize',fitImage);
+    document.addEventListener('keydown',function(e){
+      if($('lightboxModal').hidden) return;
+      if(e.key==='Escape') closeLightbox();
+      else if(!imageActive() || e.ctrlKey || e.altKey || e.metaKey) return;
+      else if(e.key==='+' || e.key==='=') zoomImage(a.scale*1.25);
+      else if(e.key==='-') zoomImage(a.scale/1.25);
+      else if(e.key==='0') fitImage();
+      else if(e.key==='1') zoomImage(1);
+      else return;
+      e.preventDefault(); e.stopPropagation();
+    },true);
   }
   function playVideo(uri) {
     if (!uri) { setStatus('视频尚未缓存，请稍后重试'); return; }
-    $('lightboxImg').hidden = true; $('lightboxImg').removeAttribute('src');
+    if ($('lightboxModal').hidden) viewer.focus=document.activeElement;
+    hideImage();
     var v = $('lightboxVideo');
     v.hidden = false; v.src = uri;
     $('lightboxModal').hidden = false;
@@ -553,9 +641,11 @@
   }
   function closeLightbox() {
     var v = $('lightboxVideo');
-    if (v) { v.pause(); v.removeAttribute('src'); v.hidden = true; }
-    $('lightboxImg').removeAttribute('src'); $('lightboxImg').hidden = false;
+    if (!v.hidden) { v.pause(); v.removeAttribute('src'); v.hidden = true; }
+    hideImage();
     $('lightboxModal').hidden = true;
+    if(viewer.focus && viewer.focus.isConnected) viewer.focus.focus({preventScroll:true});
+    viewer.focus=null;
   }
   function onMsgClick(e) {
     var t = e.target;
@@ -1029,9 +1119,18 @@
     }
     d.text = $('sendText').value;
     if (!d.text.trim() && !file) { setStatus('消息内容为空，未发送'); return; }
-    pendingSend = Object.freeze({group:st.current, version:d.version, file:file, text:d.text});
+    var group=st.current, version=d.version, text=d.text;
+    if (!$('confirmModal').hidden || !$('lightboxModal').hidden) return;
+    if (!window.confirm('确认发到「'+$('headName').textContent+'」？\n'+
+        (file ? '含一张图片\n' : '') + text)) return;
+    // A native confirmation dialog runs a nested event loop. Recheck the draft afterwards.
+    if (pendingSend || group!==st.current || group!==st.viewedGroup || $('btnSend').disabled ||
+        d!==draft(group) || version!==d.version || text!==$('sendText').value || file!==d.file) {
+      setStatus('群聊、草稿或权限已变化，请重新确认'); return;
+    }
+    pendingSend = Object.freeze({group:group, version:version, file:file, text:text});
     d.note = file ? '正在上传图片…' : '发送中…'; paintDraft();
-    var p = {group:pendingSend.group, text:pendingSend.text, fids:[]};
+    var p = {confirmed:true, group:pendingSend.group, text:pendingSend.text, fids:[]};
     if (file && file.fid) p.fids = [file.fid];
     else if (file) p.attachment_path = file.path;
     call('send', p).then(function (reply) {
@@ -1154,6 +1253,12 @@
       if (JSON.stringify(currentScope()) !== JSON.stringify(p)) { call('cancel_preview', {snapshot_id:d.snapshot_id});setStatus('分析条件发生变化，请重新分析'); return; }
       analysisScope=Object.assign({},p,{added:0});
       st.previewId = d.snapshot_id;
+      clearTimeout(st.previewTimer);
+      st.previewTimer=setTimeout(function(){
+        if (st.previewId!==d.snapshot_id) return;
+        $('btnConfirmCancel').click();
+        setStatus('分析预览已超时，未发送，请重新分析');
+      },300000);
       var lines = [
         '确认后只外发本次快照，5 分钟内有效。',
         '· 模型：' + d.model,
@@ -1299,6 +1404,7 @@
   function openLogin() { st.loginOpen = true; $('loginModal').hidden = false; startLoginTimer(); }
   function closeLogin() {
     st.loginOpen = false; $('loginModal').hidden = true;
+    $('qrImg').removeAttribute('src');
     if (st.loginTimer) { clearInterval(st.loginTimer); st.loginTimer = null; }
   }
   function startLoginTimer() {
@@ -1372,7 +1478,9 @@
     $('btnAnalyze').addEventListener('click', doAnalyze);
     $('btnModelSettings').addEventListener('click', openModelDialog);
     $('btnModelSave').addEventListener('click', saveModel);
-    $('btnModelClose').addEventListener('click', function () { $('modelModal').hidden = true; });
+    $('btnModelClose').addEventListener('click', function () {
+      $('modelKey').value = ''; $('modelModal').hidden = true;
+    });
     function clearSnapshot() {
       $('snapshotDetails').open=false; $('snapshotBody').textContent='';
     }
@@ -1419,9 +1527,10 @@
     };
     $('btnResultCopy').addEventListener('click', copyResult);
     $('btnResultSave').addEventListener('click', saveResult);
+    bindImageViewer();
     $('btnLightboxClose').addEventListener('click', closeLightbox);
     $('lightboxModal').addEventListener('click', function (e) {
-      if (e.target === $('lightboxModal')) closeLightbox();
+      if (e.target === $('lightboxModal') || e.target === $('imageStage') || e.target === $('imageStatus')) closeLightbox();
     });
     $('aiText').addEventListener('keydown', function (e) {
       if (e.isComposing || e.keyCode === 229 || e.repeat) return;

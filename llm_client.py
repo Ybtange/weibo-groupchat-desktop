@@ -15,7 +15,19 @@ from __future__ import annotations
 import permissions
 
 import ipaddress
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import parse_qsl, unquote, urlparse, urlunparse
+
+
+def _private_url(url, key):
+    """Never expose URL-embedded authentication in settings, previews or logs."""
+    try:
+        p = urlparse(url)
+        params = parse_qsl(p.query, keep_blank_values=True)
+        return (p.username is not None or bool(p.fragment or p.params) or
+                any(name.lower() != 'api-version' for name, _ in params) or
+                bool(key and len(key) >= 6 and key in unquote(url)))
+    except ValueError:
+        return True
 
 import requests
 
@@ -63,7 +75,8 @@ def config_of(cfg: dict) -> dict:
 def projection(cfg: dict) -> dict:
     """可下发到前端的只读投影；api_key 只以布尔 has_api_key 出现。"""
     llm = config_of(cfg)
-    return {"base_url": llm["base_url"], "model": llm["model"],
+    public_url = '' if _private_url(llm['base_url'], llm['api_key']) else llm['base_url']
+    return {"base_url": public_url, "model": llm["model"],
             "provider": llm["provider"], "enabled": llm["enabled"],
             "has_api_key": bool(llm["api_key"]),
             "allowed_hosts": llm["allowed_hosts"],
@@ -129,8 +142,8 @@ def checked_endpoint(llm: dict) -> str:
         raise LLMError("模型接口端口无法解析，已拒绝发起请求") from e
     if port not in (None, 443):
         raise LLMError("模型接口只允许 443 端口，已拒绝发起请求")
-    if p.username or p.password:
-        raise LLMError("模型接口 URL 不允许携带 userinfo，已拒绝发起请求")
+    if _private_url(url, llm.get('api_key')):
+        raise LLMError('请移除地址中的凭据、片段和非 api-version 查询参数')
     if llm.get('key_host') and host != llm['key_host']:
         raise LLMError('接口域名与密钥绑定不一致，请重新配置密钥')
     if not host:
@@ -151,12 +164,11 @@ def checked_endpoint(llm: dict) -> str:
 def endpoint_view(llm: dict) -> dict:
     """端点只读投影：主机、实际请求路径、是否自动补全；绝不含密钥。"""
     raw = str((llm or {}).get("base_url") or "").strip()
-    _, auto = normalize_endpoint(raw)
     try:
         full = checked_endpoint(llm)
-    except LLMError:
-        full = raw
-        auto = False
+        _, auto = normalize_endpoint(raw)
+    except (LLMError, ValueError):
+        return {'host':'', 'endpoint_path':'', 'endpoint':'', 'auto_completed':False}
     p = urlparse(full)
     return {"host": p.hostname or "", "endpoint_path": p.path or "/",
             "endpoint": full, "auto_completed": auto}

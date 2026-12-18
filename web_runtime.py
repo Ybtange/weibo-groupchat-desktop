@@ -49,12 +49,11 @@ from paths import AI_STATUS_PATH, CONFIG_PATH, EXPORTS_DIR
 def _public_error(e: Exception) -> str:
     """异常文本兜底：绝不回显微博 Cookie / SUB 或模型 api_key。"""
     msg = str(e)
-    low = msg.lower()
-    for secret in ("sub=", "cookie=", "cookie:", "api_key=", "authorization",
-                   "bearer ", "sk-"):
-        if secret in low:
-            return f"{type(e).__name__}：请求被拒绝，详情已省略（含凭据字段）"
-    return f"{type(e).__name__}: {msg}"
+    if re.search(r'(?i)authorization|bearer\s|sk-|cookie|(?:subp?|wbpsess|ssologinstate|api[_-]?key|(?:access_|refresh_)?token|password|secret)[\s\x22\x27]*[:=]|https?://|file:|[a-z]:[\\/]|[\r\n]', msg):
+        return f"{type(e).__name__}：错误详情已省略（可能包含敏感信息）"
+    if not isinstance(e, (ValueError, collector.CollectorError, llm_client.LLMError, local_login.LoginError)):
+        return f"{type(e).__name__}：操作失败，请检查配置或本地文件"
+    return f"{type(e).__name__}: {msg[:240]}"
 
 
 def _reveal_windows(target: Path, root: Path) -> str:
@@ -588,7 +587,11 @@ class Runtime:
 
     def pending_receipts(self):
         with self._receipt_lock:
-            return any(time.time() - row[4] <= 300 for row in self._receipts.values())
+            now = time.time()
+            for ticket, row in list(self._receipts.items()):
+                if now - row[4] > 300 and ticket not in self._checking:
+                    self._receipts.pop(ticket, None)
+            return bool(self._receipts)
 
     def _settle_receipts(self):
         updates = []
@@ -711,7 +714,7 @@ class Runtime:
         try:
             llm_client.checked_endpoint(llm)   # 未落盘先校验，拒绝非法/内网端点
         except llm_client.LLMError as e:
-            return {"ok": False, "error": str(e)}
+            return {"ok": False, "error": _public_error(e)}
         cfg["llm"] = llm
         tmp = None
         try:
@@ -813,7 +816,10 @@ class Runtime:
     def snapshot_text(self, token):
         with self._snapshot_lock:
             snap = self._snapshot
-            if not snap or token != snap[0] or time.monotonic() >= snap[1] or self._binding(self._cfg()) != snap[2]:
+            if not snap or token != snap[0]:
+                return {'ok':False,'error':'快照失效，请重新分析'}
+            if time.monotonic() >= snap[1] or self._binding(self._cfg()) != snap[2]:
+                self._snapshot = None
                 return {'ok':False,'error':'快照失效，请重新分析'}
             return {'ok':True,'system':snap[5],'corpus':snap[4]}
 
@@ -824,7 +830,7 @@ class Runtime:
         return {'ok': True}
 
     def ai_analyze(self, p: dict) -> dict:
-        """按 AI分析范围调用模型；语料只在后端进程内，失败不重试。
+        """按已确认的分析快照调用模型；本机界面可预览，失败不重试。
 
         分析全过程写入 data/ai_status.json：preparing → requesting → done / error，
         只记录阶段、耗时、目标端点与错误摘要，绝不落密钥或语料正文。

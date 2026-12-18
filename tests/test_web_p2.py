@@ -196,7 +196,7 @@ class P2DataTests(unittest.TestCase):
 
     # ---- 发言熔断 ----
     def test_send_blocked_by_safety_switch(self):
-        r = self.data.dispatch("send", {"group": "群A", "text": "测试"})
+        r = self.data.dispatch("send", {"confirmed": True, "group": "群A", "text": "测试"})
         self.assertFalse(r["ok"])
         self.assertIn("no_message_sending", r["error"])
         self.assertEqual(store.stats(self.conn)["total_in_db"], 16)
@@ -205,7 +205,7 @@ class P2DataTests(unittest.TestCase):
         self.runtime._cfg_loader = lambda: fake_cfg(
             safety={"allow_realtime_poll": False, "allow_message_sending": True,
                     "no_message_sending": False, "auto_receive_on_start": False})
-        r = self.data.dispatch("send", {"group": "不存在的群", "text": "测试"})
+        r = self.data.dispatch("send", {"confirmed": True, "group": "不存在的群", "text": "测试"})
         self.assertFalse(r["ok"])
         self.assertIn("groups", r["error"])
 

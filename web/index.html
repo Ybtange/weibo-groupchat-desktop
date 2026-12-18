@@ -217,7 +217,17 @@
 <div class="modal lightbox" id="lightboxModal" hidden>
   <div class="lightbox-body">
     <button type="button" class="icon-btn lightbox-close" id="btnLightboxClose" title="关闭预览" aria-label="关闭预览"><svg class="ic sm"><use href="#i-close"/></svg></button>
-    <img id="lightboxImg" alt="本地缓存原图">
+    <div id="imageStage" hidden>
+      <img id="lightboxImg" alt="本地缓存原图" draggable="false" decoding="async" hidden>
+      <span id="imageStatus" role="status"></span>
+    </div>
+    <div id="imageTools" role="group" aria-label="图片缩放" hidden>
+      <button id="zoomOut" type="button" aria-label="缩小" title="缩小（-）">−</button>
+      <output id="zoomValue" aria-label="缩放比例"></output>
+      <button id="zoomIn" type="button" aria-label="放大" title="放大（+）">+</button>
+      <button id="zoomActual" type="button" title="原始尺寸（1）">原尺寸</button>
+      <button id="zoomFit" type="button" title="适应窗口（0）">适应窗口</button>
+    </div>
     <video id="lightboxVideo" controls preload="metadata" hidden></video>
   </div>
 </div>

@@ -342,6 +342,8 @@ class BridgeData:
             if action == "poll":
                 return self.runtime.poll(p.get('group') or None, timer=bool(p.get('timer')))
             if action == "send":
+                if p.get('confirmed') is not True:
+                    return {'ok':False,'error':'尚未确认本条消息，未发送'}
                 return {"ok": True, **self.runtime.send(
                     str(p.get("group") or ""), str(p.get("text") or ""),
                     fids=p.get("fids") or [],
@@ -506,16 +508,19 @@ def make_qt_api(data: BridgeData):
                     return {"ok": False, "accepted": False,
                             "error": f"{action} 正在进行中，已忽略重复请求"}
                 self._busy.add(action)
-            self._emit({"type": "task_started", "action": action})
-
             def run():
                 try:
+                    if self._closing:
+                        return
+                    self._emit({"type": "task_started", "action": action})
                     result = self.bridge.dispatch(action, p)
                 except Exception as e:  # noqa: BLE001
                     result = {"ok": False, "error": web_runtime._public_error(e)}
                 finally:
                     with self._lock:
                         self._busy.discard(action)
+                if self._closing:
+                    return
                 self._emit({"type": "task_done", "action": action, "result": result})
                 if action == 'poll' and p.get('timer') and result.get('ok'):
                     # 先推送消息，再在后台处理本轮发言人的头像。
@@ -533,8 +538,16 @@ def make_qt_api(data: BridgeData):
                         self._workers.discard(threading.current_thread())
             worker=threading.Thread(target=tracked,daemon=False,name=f'bridge-{action}')
             with self._lock:
+                if self._closing:
+                    self._busy.discard(action)
+                    return {'ok':False,'accepted':False,'error':'正在退出'}
                 self._workers.add(worker)
-            worker.start()
+                try:
+                    worker.start()
+                except (RuntimeError, OSError):
+                    self._workers.discard(worker)
+                    self._busy.discard(action)
+                    return {'ok':False,'accepted':False,'error':'后台任务未启动，请检查系统资源'}
             return {"ok": True, "accepted": True, "action": action}
 
         @Slot(str, str, result=str)

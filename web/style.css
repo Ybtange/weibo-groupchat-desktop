@@ -431,10 +431,20 @@ svg.ic.lg{width:22px;height:22px}
 .spec-list li+li{margin-top:2px}
 .spec-list code{font-family:var(--font);font-size:10px;color:var(--ink);
   background:var(--subtle);border-radius:4px;padding:0 3px}
-.lightbox{background:rgba(16,20,28,.86)}
-.lightbox-body{position:relative;max-width:min(900px,92vw);max-height:88vh;display:flex;align-items:center;justify-content:center}
-.lightbox-body img,.lightbox-body video{max-width:100%;max-height:84vh;object-fit:contain;border-radius:var(--r-md)}
-.lightbox-close{position:absolute;right:-6px;top:-6px;background:var(--app);color:var(--ink2);border-radius:50%;z-index:2}
+.lightbox{background:rgba(12,16,23,.94);backdrop-filter:none;overflow:hidden}
+.lightbox-body{display:contents}
+.lightbox-body video{max-width:94vw;max-height:84vh;object-fit:contain;border-radius:var(--r-md)}
+.lightbox-close{position:absolute;right:16px;top:12px;background:var(--app);color:var(--ink2);border-radius:50%;z-index:2}
+#imageStage{position:absolute;inset:48px 12px 68px;overflow:hidden;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;color:white}
+#lightboxImg{flex:none;max-width:none;max-height:none;transform-origin:center;cursor:zoom-in;user-select:none}
+#lightboxImg.pan{cursor:grab}
+#lightboxImg.pan:active{cursor:grabbing}
+#imageTools{position:absolute;bottom:14px;display:flex;align-items:center;padding:4px;gap:2px;background:#292f39;color:white;border:1px solid #ffffff26;border-radius:12px;box-shadow:0 4px 16px #0003;user-select:none}
+#imageTools button{background:transparent;color:inherit;border:0;border-radius:8px;font:inherit;font-size:13px;padding:0 10px;height:32px;cursor:pointer}
+#imageTools button:hover{background:#ffffff20}
+#imageTools button:disabled{opacity:.35;cursor:default}
+#imageTools #zoomIn,#imageTools #zoomOut{font-size:20px;width:34px;padding:0}
+#zoomValue{text-align:center;min-width:58px;font:13px system-ui;font-variant-numeric:tabular-nums}
 /* 消息行：本地缓存缩略图、未缓存占位、可点击链接 */
 .mediathumb{cursor:zoom-in}
 .media-placeholder{display:inline-flex;align-items:center;gap:7px;margin-top:9px;font-size:11px;
