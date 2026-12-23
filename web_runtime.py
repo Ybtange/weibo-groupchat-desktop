@@ -141,8 +141,25 @@ def _clean_ai_ids(text: str, names: dict[str, str]) -> str:
 DEFAULT_SYSTEM_PROMPT = (
     "你是本地群聊归档分析助手。只依据给定语料作答，使用简体中文；默认含要点概览，"
     "正文按主题分类并在具体话题中列出不同观点及总结；链接与资料、风险项、待核实项以附注标注；"
-    "每条结论附 [日期 发送人昵称] 引用锚点；只使用群成员昵称，禁止输出 uid、"
+    "每条结论附 [发送人昵称] 引用锚点；只使用群成员昵称，禁止输出 uid、"
     "用户 ID、mid 或任何数字标识，不得臆造。")
+
+
+def _daily_report(text, days):
+    """只压缩已知日标题下的同日引用，避免误删正文日期或跨日来源。"""
+    heading = re.compile(r'^#{1,6}\s+(\d{4}-\d{2}-\d{2})\s*$', re.M)
+    if len(days) == 1 and not heading.search(text):
+        text = f'## {days[0]}\n\n{text}'
+    day = None
+    lines = []
+    for line in text.splitlines(keepends=True):
+        match = heading.fullmatch(line.strip())
+        if match:
+            day = match[1] if match[1] in days else None
+        elif day:
+            line = re.sub(r'\[' + re.escape(day) + r'[ \t]+([^\[\]\r\n]+)\](?=[ \t]*【原文[:：]\d+】)', r'[\1]', line)
+        lines.append(line)
+    return ''.join(lines)
 
 
 class Runtime:
@@ -808,7 +825,12 @@ class Runtime:
             cfg = self._cfg()
             llm = llm_client.config_of(cfg)
             prompt = str((self.focus.get('ai') or {}).get('system_prompt') or DEFAULT_SYSTEM_PROMPT)
-            prompt += '\n每条有依据的主要结论可另附原文定位标记【原文:序号】，例如【原文:3】。仅使用语料中实际对应的临时序号，不得编造。此定位标记是数字标识禁令的唯一例外。'
+            # 兼容本地已有的旧版提示，不改写用户的配置文件。
+            prompt = prompt.replace('[日期 发送人昵称]', '[发送人昵称]').replace('[日期 发送人]', '[发送人昵称]')
+            prompt += ('\n按消息记录中的统计日升序分段，每个有消息的日期只在段首独占一行写一次 ## YYYY-MM-DD，单日也要写。'
+                       '各日独立按要求总结，内部小标题用三级标题；要求一段话时每天只写一段。'
+                       '每条结论后按 [发送人昵称]【原文:序号】 引用，每个引用只写昵称和定位标记，不重复日期。'
+                       '只引用该日实际对应的临时序号，不得编造。此定位标记是数字标识禁令的唯一例外。')
             if out['truncated'] or len(md) + len(prompt) > llm['max_input_chars']:
                 return dict(out, ok=False, error=f"命中 {out['matched_total']} 条，超过条数或字符上限，已拒绝分析，请缩小范围")
             if not out['matched']:
@@ -819,7 +841,7 @@ class Runtime:
                        model=llm['model'], snapshot_id=token, group_id=gid)
             with self._snapshot_lock:
                 local_refs = [str(row['mid']) for row in ctx['messages']]
-                self._snapshot = (token, time.monotonic()+300, self._binding(cfg), dict(out, local_refs=local_refs), md, prompt)
+                self._snapshot = (token, time.monotonic()+300, self._binding(cfg), dict(out, local_refs=local_refs, report_days=[d for d, _ in ctx['stats']['by_date']]), md, prompt)
             return out
         except Exception as e:
             return {'ok':False, 'error':_public_error(e)}
@@ -884,6 +906,7 @@ class Runtime:
                 {"role": "user", "content": md},
             ])
             text = _clean_ai_ids(text, agent_bridge.display_name_map(self.conn, ctx['group_id']))
+            text = _daily_report(text, ctx['report_days'])
         except Exception as e:  # noqa: BLE001
             return self._ai_fail(_public_error(e))
         self._set_ai_status(running=False, phase="done", last_error="",

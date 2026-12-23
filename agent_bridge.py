@@ -149,7 +149,7 @@ def build_context(conn, focus: dict, *, group: str | None = None,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "db": str(store.DEFAULT_DB),
         'group': (rows[0]['group_name'] if rows and group else group) or '全部群',
-        "time_range": time_range,
+        "time_range": time_range, "day_start": day_start,
         "date_from": d0,
         "date_to": d1,
         "filters": {"users": users, "user_like": user_like,
@@ -227,26 +227,30 @@ def context_to_markdown(ctx: dict, *, external=False) -> str:
     lines.append("")
     cur_date = None
     for number, m in enumerate(ctx["messages"], 1):
-        if m["date"] != cur_date:
-            cur_date = m["date"]
+        day = ((datetime.fromtimestamp(m['ts']) - timedelta(hours=ctx.get('day_start', 0))).date().isoformat()
+               if external and ctx.get('day_start') else m['date'])
+        if day != cur_date:
+            cur_date = day
             lines.append(f"### {cur_date}")
             lines.append("")
         shown = m.get("display_content") or m["content"]
         topic = _topic_of({"topics": ctx["topics"]}, shown)
         tag = f"（{topic}）" if topic else ""
         ref = f'序号 {number}' if external else f"mid `{m['mid']}`"
-        lines.append(f"- **[{m['date']} {m.get('display_user') or m['user']}]**{tag} {shown}  ·  {ref}")
+        prefix = '' if external else m['date'] + ' '
+        lines.append(f"- **[{prefix}{m.get('display_user') or m['user']}]**{tag} {shown}  ·  {ref}")
     lines.append("")
     lines.append("## 总结要求")
     lines.append("")
     sections = rules.get("sections", [])
-    lines.append("- 输出结构：" + " / ".join(sections))
+    lines.append("- 按日升序分段，日期只在每日段首显示一次（## YYYY-MM-DD），引用不带日期。")
+    lines.append("- 每日输出结构：" + " / ".join(sections))
     lines.append(f"- 每节要点不超过 {rules.get('max_bullets_per_section', 5)} 条")
     if rules.get("require_citations"):
-        lines.append("- 每条结论须附引用锚点 `[日期 发送人昵称]`；只使用群成员昵称，"
+        lines.append("- 每条结论须附引用锚点 `[发送人昵称]`；只使用群成员昵称，"
                      "禁止输出 uid、用户 ID、mid 或任何数字标识；无原文支撑的内容不得写入")
     else:
-        lines.append("- 建议附引用锚点 `[日期 发送人]`")
+        lines.append("- 建议附引用锚点 `[发送人昵称]`")
     lines.append("- 明确区分「群友观点」「事实数据」「待核实信息」，不得臆造或补全未出现的数字")
     lines.append("")
     return "\n".join(lines)

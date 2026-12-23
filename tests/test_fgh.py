@@ -236,6 +236,10 @@ class Delivery(unittest.TestCase):
         md=snapshot['corpus']
         for text in ['我同意','无关内容','778899','123456789002','sinaimg.cn','库内共']:self.assertNotIn(text,md)
         self.assertIn('测试 1条',md)
+        self.assertIn('## YYYY-MM-DD', snapshot['system'])
+        self.assertNotIn('[日期 发送人昵称]', snapshot['system'] + md)
+        self.assertIn('[测试]',md)
+        self.assertIn('[发送人昵称]',md)
         with patch.object(web_runtime.llm_client,'chat',return_value='摘要【原文:1】【原文:99】') as chat, patch.object(self.rt,'_set_ai_status'):
             result=self.rt.ai_analyze(dict(confirmed=True,snapshot_id=ticket))
             self.assertTrue(result['ok']);self.assertEqual(result['citations'],{'1':'123456789002'})
@@ -244,3 +248,21 @@ class Delivery(unittest.TestCase):
         self.assertEqual(self.rt.analyze_preview(dict(p,content_mode='full'))['matched'],2)
         self.add(123456789004,'筛选词\n'+DIVIDER+'\n')
         self.assertFalse(self.rt.analyze_preview(p)['ok'])
+
+    def test_analysis_day_boundary(self):
+        for mid, clock in enumerate(('03:59:59', '04:00:00'), 1):
+            row = store.normalize_row(dict(mid=str(mid), content='模拟讨论', user='甲',
+                                           time='2026-12-24 ' + clock), '1001', '群A')
+            store.upsert_messages(self.db, [row])
+        _, md, _, _ = self.rt._build_corpus(dict(group='1001', date_from='2026-12-23', date_to='2026-12-24'))
+        positions = [md.index(s) for s in ('### 2026-12-23', '序号 1', '### 2026-12-24', '序号 2')]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_daily_report(self):
+        days = ['2026-12-22', '2026-12-23']
+        first = '活动日期 2026-12-25 [2026-12-22 甲]【原文:1】；[2026-12-22 乙]【原文：2】'
+        expected = '## 2026-12-22\n\n活动日期 2026-12-25 [甲]【原文:1】；[乙]【原文：2】'
+        self.assertEqual(web_runtime._daily_report(first, days[:1]), expected)
+        second = '\n## 2026-12-23\n[2026-12-23 甲]【原文:3】 [2026-12-22 乙]【原文:2】'
+        self.assertEqual(web_runtime._daily_report('## 2026-12-22\n\n'+first+second, days),
+                         expected+second.replace('[2026-12-23 甲]', '[甲]'))
