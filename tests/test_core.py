@@ -236,6 +236,18 @@ class MiscTests(unittest.TestCase):
 
 
 class CollectorSafetyTests(unittest.TestCase):
+    def test_auth_failure_21301(self):
+        for key in ('error_code', 'code', 'errno'):
+            for value in (21301, '21301'):
+                with self.subTest(key=key, value=value):
+                    with self.assertRaisesRegex(collector.StopSafely, '认证失败.*21301.*重新扫码'):
+                        collector._check_payload({key: value, 'result': False}, {})
+        with self.assertRaisesRegex(collector.StopSafely, '未知业务错误码'):
+            collector._check_payload({'error_code': 999999}, {})
+        with self.assertRaises(collector.CooldownRequired):
+            collector._check_payload({'error_code': 10023}, {})
+        collector._check_payload({'result': True, 'messages': []}, {})
+
     """会话摘要解析与媒体请求信任边界（全部离线、mock 网络）。"""
 
     def test_media_headers_and_host(self):

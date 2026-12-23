@@ -160,6 +160,7 @@ class Runtime:
         self._pause_file = self._config_path.parent / 'data' / 'receive.paused'
         self.receive_mode = 'paused' if self._pause_file.exists() else 'full'
         self._receive_lock = threading.Lock()
+        self._observation_lock = threading.Lock()
         self._receipts = {}
         self._checking = set()
         self._matched_mids = {}
@@ -277,7 +278,11 @@ class Runtime:
 
     # ---- 自动接收 -------------------------------------------------
     def _observe_read(self, gid, value):
-        # 每群最多 1440 次，仅供本地对照，不回传正文或身份凭据。
+        with self._observation_lock:
+            self._write_observation(gid, value)
+
+    def _write_observation(self, gid, value):
+        # 每群最多 480 次且整文件上限 512 KB，仅供本地对照，不回传正文或身份凭据。
         path = self._pause_file.with_name('read_observations.json')
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -288,12 +293,26 @@ class Runtime:
             if not isinstance(history, list):
                 return
             state = store.get_sync_state(self.conn, gid) or {}
-            data[gid] = history[-1439:] + [{'at': datetime.now().isoformat(timespec='seconds'),
+            data[gid] = history[-479:] + [{'at': datetime.now().isoformat(timespec='seconds'),
                 'last_read_mid': value, 'newest_mid': state.get('newest_mid'),
                 'gap_status': state.get('gap_status'),
                 'local_read': (store.read_state_of(self.conn, gid) or {}).get('last_rowid')}]
+            # 同时收缩旧群，避免非活跃群挤掉当前群的最新观测。按实际字节计算。
+            data = {k: v[-480:] for k, v in data.items() if isinstance(v, list) and v}
+            while True:
+                blob = json.dumps(data, separators=(',', ':')).encode('utf-8')
+                if len(blob) <= 512 * 1024:
+                    break
+                if any(len(v) > 1 for v in data.values()):
+                    data = {k: v[len(v)//2:] for k, v in data.items()}
+                elif len(data) > 1:
+                    others = [k for k in data if k != gid]
+                    for k in others[:(len(others)+1)//2]:
+                        del data[k]
+                else:
+                    return
             tmp = path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(data, indent=2), encoding='utf-8')
+            tmp.write_bytes(blob)
             tmp.replace(path)
         except (OSError, ValueError):
             pass
@@ -525,11 +544,8 @@ class Runtime:
                     path = Path(attachment_path).resolve()
                     if path.parent != attachment_library.LIBRARY_DIR.resolve():
                         return {'ok':False,'error':'请重新选择本群图片'}
-                if not str(cfg.get('media_upload_url') or '').strip():
-                    cfg = dict(cfg, media_upload_url='https://api.weibo.com/webim/uploadx.json?source=209678993&gid='+group,
-                               upload_file_field='blob',upload_fid_field='fid',extra_upload_params={},send_fids_format='csv',
-                               extra_send_params={**(cfg.get('extra_send_params') or {}),'return_detail':1,'source':'209678993'})
-                    text = text.strip() or '分享图片'
+                # 未抓包校准 media_upload_url 时由 collector.upload_media 明确拒绝，
+                # 绝不猜测内部上传端点或覆盖用户自定义的发送参数。
                 media.append(collector.upload_media(cfg, path))
                 if getattr(self, 'send_progress', None):
                     self.send_progress(group)
@@ -546,6 +562,7 @@ class Runtime:
             return {"ok": True, "group": target.get("name"), 'ticket': ticket,
                     "length": r.get("length"), "media_count": r.get("media_count"),
                     "retried": r.get("retried"), "code": r.get("code"),
+                    "audit_failed": bool(r.get('audit_failed')),
                     "verdict": r.get("verdict"), "note": r.get("note")}
         except Exception as e:  # noqa: BLE001 - 结果未知时绝不重发
             return {"ok": False, "error": _public_error(e),
@@ -935,13 +952,16 @@ class Runtime:
     def open_link(self, url: str) -> dict:
         """只放行 http/https 公网地址，交系统默认浏览器；禁止 WebView 内导航。"""
         u = str(url or "").strip()
-        p = urlparse(u)
-        host = (p.hostname or "").lower()
+        try:
+            p = urlparse(u)
+            host, port = (p.hostname or '').lower(), p.port
+        except ValueError:
+            return {'ok': False, 'error': '链接地址或端口无效'}
         if p.scheme.lower() not in ("http", "https") or not host:
             return {"ok": False, "error": "只允许 http/https 链接"}
-        if p.username or p.password or p.port not in (None, 80, 443):
+        if '@' in p.netloc or port not in (None, 80, 443):
             return {"ok": False, "error": "链接含 userinfo 或非常规端口，已拒绝打开"}
-        if llm_client._is_private_host(host):
+        if llm_client.is_private_host(host):
             return {"ok": False, "error": "回环 / 内网链接已拒绝打开"}
         try:
             win_windows.open_default(u)
@@ -950,11 +970,16 @@ class Runtime:
         return {"ok": True, "opened": True, "host": host}
 
     # ---- 本地扫码登录 ---------------------------------------------
-    def login_start(self) -> dict:
+    def login_start(self, expected_owner=None) -> dict:
         with self._lock:
             self._cleanup_login()
             try:
                 self._login = local_login.QRLogin(timeout=300)
+                try:
+                    self._login.prepare_archive(expected_owner)
+                except local_login.LegacyArchive:
+                    self._cleanup_login()
+                    return {'ok': True, 'migration_required': True}
                 info = self._login.start()
                 png = info.get("png") or b""
                 return {"ok": True,

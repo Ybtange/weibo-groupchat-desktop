@@ -27,6 +27,8 @@ Search uses calendar days. Each analysis day runs from 04:00 to 03:59 the next m
 
 ## Install and run
 
+**Upgrading to 0.1.1:** Use a new folder and keep your old archive intact. List each allowed model host by its exact hostname. New local images require an explicit upload URL. If login does not return a trustworthy account ID, the app leaves the old archive unbound.
+
 Use Windows x64 and Python 3.13. Extract the source into a new folder. Open PowerShell there and install the dependencies online:
 
 ```powershell

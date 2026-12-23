@@ -52,6 +52,9 @@ def compose_html(no_auto_media: bool = False) -> str:
     app_js = (WEB / "app.js").read_text(encoding="utf-8")
     if no_auto_media:
         app_js = "window.__diagNoAutoMedia=true;\n" + app_js
+    import secrets
+    nonce = secrets.token_urlsafe(24)
+    html = html.replace('__SCRIPT_NONCE__', nonce)
     return (html.replace("<!--__ICONS__-->", (WEB / "icons.html").read_text(encoding="utf-8"))
                 .replace("/*__QWEBCHANNEL_JS__*/", qwebchannel_js())
                 .replace("/*__STYLE__*/", (WEB / "style.css").read_text(encoding="utf-8"))

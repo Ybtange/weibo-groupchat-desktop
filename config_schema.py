@@ -18,6 +18,21 @@ DICT_FIELDS = (
 WEIBO_HOSTS = ("api.weibo.com", "upload.api.weibo.com", "weibo.com", "passport.weibo.com")
 
 
+def valid_host(value) -> bool:
+    import ipaddress
+    import re
+    if not isinstance(value, str):
+        return False
+    name = value.strip().lower().removesuffix('.')
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        labels = name.split('.')
+        return name == 'localhost' or (len(name) <= 253 and len(labels) >= 2 and
+            all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', x) for x in labels))
+
+
 def validate(cfg: dict) -> list[dict]:
     checks: list[dict] = []
 
@@ -47,6 +62,22 @@ def validate(cfg: dict) -> list[dict]:
         for key in SAFETY_BOOLS:
             if key in safety:
                 add(f"safety.{key} 为布尔", isinstance(safety[key], bool))
+
+    # 账号绑定字段（只校验格式与一致性，绝不回显具体 UID）
+    for key in ("self_uid", "archive_owner"):
+        if key in cfg:
+            val = cfg[key]
+            text = str(val).strip()
+            ok = (val is None or val == "" or
+                  (isinstance(val, (int, str)) and text.isascii() and text.isdecimal()
+                   and not text.startswith('0') and len(text) <= 20))
+            add(f"{key} 为数字账号标识或留空", ok, "仅校验类型与格式，不显示具体值",
+                required=False)
+    uid = str(cfg.get("self_uid") or "").strip()
+    owner = str(cfg.get("archive_owner") or "").strip()
+    if owner:
+        add("archive_owner 与 self_uid 一致", uid == owner,
+            "已绑定归档时须提供一致的登录账号", required=True)
 
     interval = cfg.get("realtime_poll_seconds")
     add("轮询间隔 >= 60 秒",
@@ -88,26 +119,31 @@ def validate(cfg: dict) -> list[dict]:
                 isinstance(llm.get("timeout_seconds", 60), (int, float))
                 and not isinstance(llm.get("timeout_seconds", 60), bool)
                 and 10 <= llm.get("timeout_seconds", 60) <= 180, required=False)
-            add("llm.allowed_hosts 为数组",
-                isinstance(llm.get("allowed_hosts", []), (list, tuple)), required=False)
+            hosts = llm.get("allowed_hosts", [])
+            add("llm.allowed_hosts 为数组", isinstance(hosts, (list, tuple)), required=False)
+            if isinstance(hosts, (list, tuple)):
+                add('llm.allowed_hosts 仅允许完整主机名', all(valid_host(h) for h in hosts),
+                    '请逐一填写完整主机名，不支持通配符', required=False)
             base = str(llm.get("base_url") or "").strip()
             if base:
-                u = urlparse(base)
-                add("llm.base_url 为 HTTPS/443 且无 userinfo",
-                    u.scheme == "https" and u.port in (None, 443)
-                    and not u.username and not u.password,
-                    (u.hostname or "无法解析主机名"), required=False)
-    if isinstance(llm, dict) and 'allow_private_host' in llm:
-        add('llm.allow_private_host 为布尔', isinstance(llm['allow_private_host'], bool))
+                try:
+                    u = urlparse(base)
+                    valid = bool(u.hostname and u.scheme == 'https' and u.port in (None, 443)
+                                 and '@' not in u.netloc)
+                except ValueError:
+                    valid = False
+                add('llm.base_url 为 HTTPS/443 且无 userinfo', valid, required=False)
 
     up = str(cfg.get("media_upload_url") or "").strip()
     if up:
-        u = urlparse(up)
-        host = (u.hostname or "").lower()
-        add("图片上行端点为 HTTPS 微博域",
-            u.scheme == "https" and (u.port in (None, 443))
-            and (host in WEIBO_HOSTS or host.endswith(".weibo.com")),
-            host or "无法解析主机名")
+        try:
+            u = urlparse(up)
+            host = (u.hostname or '').lower()
+            valid = (u.scheme == 'https' and u.port in (None, 443) and '@' not in u.netloc
+                     and (host in WEIBO_HOSTS or host.endswith('.weibo.com')))
+        except ValueError:
+            valid = False
+        add('图片上行端点为 HTTPS 微博域', valid)
     else:
         add("图片上行端点为 HTTPS 微博域", True,
             "留空（已收录媒体复用 fid，本地新素材明确拒绝）", required=False)

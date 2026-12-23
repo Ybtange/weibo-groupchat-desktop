@@ -993,8 +993,10 @@
       var paused = rs.some(function (x) { return !x.ok && x.reason === 'cooldown'; });
       if (!r.ok) {
         var reason=String(r.error || '实时同步未启用');
-        setLive(paused ? '请求冷却' : /登录失效|未登录|登录过期|凭据已失效/.test(reason) ? '登录失效' : '本轮未同步', true, reason);
-        setStatus('同步未执行：' + String(r.error || '未知原因'));
+        var authFailed = reason.includes('微博认证失败（21301）');
+        if (authFailed) reason = reason.slice(reason.indexOf('微博认证失败（21301）'));
+        setLive(paused ? '请求冷却' : authFailed ? '认证失败' : /登录失效|未登录|登录过期|凭据已失效/.test(reason) ? '登录失效' : '本轮未同步', true, reason);
+        setStatus('同步未执行：' + reason);
         return;
       }
       liveFromCapabilities(st.capabilities);
@@ -1033,7 +1035,7 @@
       var d = draft(job.group);
       awaiting.set(r.ticket,job);
       setTimeout(function(){settleReceipt(r.ticket,false);},301000);
-      d.note = '服务端已受理 · 待核实'; paintDraft();
+      d.note = '服务端已受理 · 待核实' + (r.audit_failed ? ' · 本机审计未写入，请勿重发' : ''); paintDraft();
       call('send_verify', { group: job.group, ticket: r.ticket }).then(function (reply) {
         if (!reply.ok && !reply.accepted) finishSend('服务端已受理，待核实，切勿重复发送');
       }).catch(function () { finishSend('回流未知，切勿重复发送'); });
@@ -1062,7 +1064,15 @@
       return;
     }
     if (action === 'login_start') {
+      if (!st.loginOpen) return;
+      $('archiveConfirm').disabled = false;
       if (!r.ok) { $('loginNote').textContent = '出码失败：' + (r.error || '未知原因'); return; }
+      $('archiveMigration').hidden = !r.migration_required;
+      $('qrImg').hidden = !!r.migration_required;
+      if (r.migration_required) {
+        $('loginNote').textContent = 'UID 不是昵称。请勿输入密码或验证码。';
+        $('archiveUid').focus(); return;
+      }
       $('qrImg').src = r.uri;
       $('loginNote').textContent = r.hint || '';
       openLogin();
@@ -1404,7 +1414,7 @@
   function openLogin() { st.loginOpen = true; $('loginModal').hidden = false; startLoginTimer(); }
   function closeLogin() {
     st.loginOpen = false; $('loginModal').hidden = true;
-    $('qrImg').removeAttribute('src');
+    $('archiveUid').value = ''; $('qrImg').removeAttribute('src');
     if (st.loginTimer) { clearInterval(st.loginTimer); st.loginTimer = null; }
   }
   function startLoginTimer() {
@@ -1452,7 +1462,11 @@
       var group=st.current, reply=await call('pick_picture',{group:group});
       if(!reply.ok) {setStatus(reply.error||'未选择图片');return;}
       if(!reply.item || group!==st.current) return;
-      var d=draft(group); d.file=reply.item; d.version++; d.note='点击发送后上传图片';
+      if (!reply.item.fid && !st.capabilities?.media_upload_configured) {
+        const hint='未配置 media_upload_url，图片未附加。可继续发送文字。';
+        $('composeTip').textContent=hint; setStatus(hint); return;
+      }
+      var d=draft(group); d.file=reply.item; d.version++; d.note=reply.item.fid?'已附加图片':'点击发送后上传图片';
       $('attachPanel').hidden=true; paintDraft();
     };
     $('btnAttach').addEventListener('click', function () {
@@ -1556,7 +1570,17 @@
     $('receiveYes').onclick = function () { changeReceiveMode('full'); };
     $('receiveNo').onclick = function () { $('receiveNotice').hidden = true; };
     $('btnSync').addEventListener('click', function () { call('poll', {}); });
+    $('archiveConfirm').onclick = function () {
+      var uid = $('archiveUid').value.trim();
+      if (!/^[1-9][0-9]{0,19}$/.test(uid)) { $('loginNote').textContent = '请填写原账号的数字 UID。'; return; }
+      $('archiveUid').value = ''; this.disabled = true;
+      $('loginNote').textContent = '正在申请二维码…';
+      call('login_start', {migrate:true, expected_owner:uid});
+    };
     $('btnLogin').addEventListener('click', function () {
+      if (st.loginOpen) return;
+      st.loginOpen = true; $('loginModal').hidden = false;
+      $('archiveMigration').hidden = true; $('qrImg').hidden = true;
       $('loginNote').textContent = '正在申请二维码…';
       call('login_start', {});
     });

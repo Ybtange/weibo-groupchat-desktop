@@ -47,8 +47,9 @@ def config_of(cfg: dict) -> dict:
     llm = (cfg or {}).get("llm") or {}
     if not isinstance(llm, dict):
         llm = {}
-    hosts = [str(h).strip().lower() for h in (llm.get("allowed_hosts") or [])
-             if str(h).strip()]
+    hosts = llm.get('allowed_hosts', [])
+    if not isinstance(hosts, (tuple, list)):
+        hosts = ['']  # 错误配置不能回落为允许任意已填地址
     try:
         timeout = int(llm.get("timeout_seconds") or DEFAULT_TIMEOUT)
     except (TypeError, ValueError):
@@ -132,8 +133,11 @@ def normalize_endpoint(url: str) -> tuple[str, bool]:
 def checked_endpoint(llm: dict) -> str:
     """HTTPS + 443 + 显式主机白名单 + 禁止 userinfo；返回归一化后可直接 POST 的 URL。"""
     url = str(llm.get("base_url") or "").strip()
-    p = urlparse(url)
-    host = (p.hostname or "").lower()
+    try:
+        p = urlparse(url)
+        host = (p.hostname or '').lower()
+    except ValueError as exc:
+        raise LLMError('模型接口地址无法解析') from exc
     if p.scheme.lower() != "https":
         raise LLMError("模型接口必须是 HTTPS，已拒绝发起请求")
     try:
@@ -148,11 +152,8 @@ def checked_endpoint(llm: dict) -> str:
         raise LLMError('接口域名与密钥绑定不一致，请重新配置密钥')
     if not host:
         raise LLMError("模型接口主机名为空，已拒绝发起请求")
-    allowed = [str(h).lower() for h in (llm.get("allowed_hosts") or [])]
-    if not allowed:
-        # 未显式列出时，仅允许配置里填写的那个主机，绝不放开到任意域名
-        allowed = [host]
-    if not any(host == h or host.endswith("." + h) for h in allowed):
+    allowed = llm.get('allowed_hosts', [])
+    if not isinstance(allowed, (list, tuple)) or (allowed and not _host_allowed(host, allowed)):
         raise LLMError("模型接口主机不在 llm.allowed_hosts 白名单内，已拒绝发起请求")
     if not permissions.enabled(llm, 'allow_private_host') and _is_private_host(host):
         raise LLMError("模型接口指向回环或内网地址；如需本机模型请显式设置 "
@@ -174,15 +175,28 @@ def endpoint_view(llm: dict) -> dict:
             "endpoint": full, "auto_completed": auto}
 
 
-def _is_private_host(host: str) -> bool:
-    if host in ("localhost", "localhost.localdomain") or host.endswith(".localhost"):
+def is_private_host(host: str) -> bool:
+    """公共判断：回环 / 内网 / 保留地址，供模型出口与外部链接放行共用。"""
+    h = str(host or "").strip().lower().rstrip(".")
+    if h in ("localhost", "localhost.localdomain") or h.endswith(".localhost"):
         return True
     try:
-        ip = ipaddress.ip_address(host)
+        ip = ipaddress.ip_address(h)
         return bool(ip.is_private or ip.is_loopback or ip.is_link_local
                     or ip.is_reserved or ip.is_multicast)
     except ValueError:
         return False
+
+
+# 兼容既有调用方
+_is_private_host = is_private_host
+
+
+def _host_allowed(host: str, allowed: list[str]) -> bool:
+    """仅匹配完整主机名，不推断公共后缀。"""
+    from config_schema import valid_host
+    return all(valid_host(x) for x in allowed) and host.lower().removesuffix('.') in {
+        x.strip().lower().removesuffix('.') for x in allowed}
 
 
 def chat(cfg: dict, messages: list[dict]) -> str:

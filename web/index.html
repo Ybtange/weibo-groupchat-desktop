@@ -2,6 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<!-- 纵深防御：禁止外部脚本/外联/frame；内联脚本来自本地构建注入的 qwebchannel.js 与 app.js；
+     本地缩略图与媒体文件需要 file:/data:/blob: 读取权限。 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'nonce-__SCRIPT_NONCE__'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; font-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <title>微博群聊客户端</title>
 <style>
 /*__STYLE__*/
@@ -170,6 +173,12 @@
   <div class="modal-card">
     <div class="modal-head"><b><svg class="ic sm"><use href="#i-shield"/></svg>本地扫码登录</b>
       <button type="button" class="icon-btn" id="btnLoginClose" title="关闭登录弹层" aria-label="关闭登录弹层"><svg class="ic sm"><use href="#i-close"/></svg></button></div>
+    <div id="archiveMigration" hidden>
+      <p>一次性绑定旧归档</p>
+      <label>原微博账号的数字 UID <input id="archiveUid" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="仅在本机比对"></label>
+      <p>确认历史消息都属于此账号。仅在扫码身份一致后备份配置并绑定。</p>
+      <button type="button" id="archiveConfirm">确认归属并申请二维码</button>
+    </div>
     <img id="qrImg" alt="微博登录二维码">
     <div class="modal-note" id="loginNote">正在申请二维码…</div>
     <div class="modal-foot">纯 HTTP 出码，不启动浏览器、不接受账号密码；凭据只写入本机 config.json。</div>
@@ -232,10 +241,10 @@
   </div>
 </div>
 
-<script>
+<script nonce="__SCRIPT_NONCE__">
 /*__QWEBCHANNEL_JS__*/
 </script>
-<script>
+<script nonce="__SCRIPT_NONCE__">
 /*__APP_JS__*/
 </script>
 </body>

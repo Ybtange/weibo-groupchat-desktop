@@ -369,7 +369,7 @@ class BridgeData:
                 return {"ok": True, **self.runtime.attachments(
                     kind=str(p.get("kind") or "image"))}
             if action == "login_start":
-                return {"ok": True, **self.runtime.login_start()}
+                return {"ok": True, **self.runtime.login_start(p.get('expected_owner') if p.get('migrate') is True else None)}
             if action == "login_check":
                 return {"ok": True, **self.runtime.login_check()}
             if action == "login_cancel":

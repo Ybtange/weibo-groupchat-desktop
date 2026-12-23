@@ -59,21 +59,39 @@ class ChatExtras(unittest.TestCase):
         s=self.p.stat(); self.rt._picked['11']=('ticket',self.p,s.st_size,s.st_mtime_ns)
     def post(self, payload):
         r=Mock(status_code=200);r.json.return_value=payload;return r
+    def _calibrated(self):
+        # 离线模拟端点与发送参数；未校准时上层不得猜测内部接口
+        cfg = self.rt._cfg()
+        cfg.update(media_upload_url='https://api.weibo.com/webim/fixture-upload.json',
+                   upload_file_field='blob', upload_fid_field='fid',
+                   send_fids_format='csv',
+                   extra_send_params={'return_detail': 1, 'source': 'fixture'})
+        self.rt._cfg_loader = lambda: cfg
+        return cfg
+    @patch('collector.safe_post')
+    def test_unconfigured_upload_is_rejected(self,post):
+        r=self.rt.send('11',text='分享图片',attachment_path='ticket')
+        self.assertFalse(r['ok'])
+        self.assertIn('media_upload_url',r['error'])
+        post.assert_not_called()
     @patch('collector._append_audit')
     @patch('collector.safe_post')
     def test_picture(self,post,audit):
+        self._calibrated()
         post.side_effect=[self.post({'fid':'123'}),self.post({'result':True,'mid':'5'})]
-        r=self.rt.send('11',attachment_path='ticket');self.assertTrue(r['ok'],r)
+        r=self.rt.send('11',text='分享图片',attachment_path='ticket');self.assertTrue(r['ok'],r)
         upload,send=post.call_args_list
-        self.assertTrue(upload.args[1].endswith('uploadx.json?source=209678993&gid=11'))
+        self.assertTrue(upload.args[1].endswith('fixture-upload.json'))
         self.assertEqual(upload.kwargs['files']['blob'][2],'image/png')
         self.assertEqual(send.kwargs['data']['fids'],'123')
         self.assertEqual(send.kwargs['data']['content'],'分享图片')
+        self.assertEqual(send.kwargs['data']['return_detail'],1)
     @patch('collector.safe_post')
     def test_reject(self,post):
+        self._calibrated()
         for p in ({},{'error_code':49,'fid':'12'},{'fid':'<>'}):
             post.return_value=self.post(p)
-            self.assertFalse(self.rt.send('11',attachment_path='ticket')['ok'])
+            self.assertFalse(self.rt.send('11',text='分享图片',attachment_path='ticket')['ok'])
         self.assertEqual(post.call_count,3)
     @patch('collector.safe_post')
     def test_changed_or_wrong_group(self,post):

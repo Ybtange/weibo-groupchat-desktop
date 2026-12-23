@@ -373,6 +373,8 @@ def _check_payload(payload: dict, cfg: dict) -> None:
     if not isinstance(payload, dict):
         raise StopSafely("响应不是 JSON 对象，已安全停止")
     code = str(payload.get("error_code") or payload.get("code") or payload.get("errno") or "0")
+    if code == "21301":
+        raise StopSafely("微博认证失败（21301），登录可能已过期。请点击左上角图标，用原账号重新扫码登录。")
     if code in RATE_LIMIT_CODES:
         raise CooldownRequired(f"业务错误码 {code}：需冷却 {cfg.get('cooldown_minutes', 60)} 分钟")
     if code not in ("0", "200", "1", ""):
@@ -1010,13 +1012,22 @@ def poll_once(conn, cfg: dict, group: dict) -> dict:
             "new_mids": new_mids, "pages": pages, "gap_closed": status == 'closed', 'gap_status': status}
 
 
-def _append_audit(record: dict) -> None:
-    """本地审计：只记时间、群、长度与结果码，不记录消息正文。"""
-    AUDIT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps({"at": datetime.now().isoformat(timespec="seconds"), **record},
-                      ensure_ascii=False)
-    with AUDIT_PATH.open("a", encoding="utf-8") as f:
-        f.write(line + "\n")
+def _append_audit(record: dict) -> bool:
+    """审计失败不改变服务端回执，也不触发重发。"""
+    limit = 2 * 1024 * 1024
+    raw = (json.dumps({'at': datetime.now().isoformat(timespec='seconds'), **record},
+                      ensure_ascii=False) + '\n').encode('utf-8')
+    if len(raw) > limit:
+        return False
+    try:
+        AUDIT_PATH.parent.mkdir(parents=True, exist_ok=True)
+        if AUDIT_PATH.exists() and AUDIT_PATH.stat().st_size + len(raw) > limit:
+            AUDIT_PATH.replace(AUDIT_PATH.with_name(AUDIT_PATH.name + '.1'))
+        with AUDIT_PATH.open('ab') as f:
+            f.write(raw)
+        return True
+    except OSError:
+        return False
 
 
 def send_message(cfg: dict, group: dict, content: str = "",
@@ -1103,7 +1114,7 @@ def send_message(cfg: dict, group: dict, content: str = "",
                                 or (isinstance(v,str) and v in ('1','true')) for v in flags)
     known = known and all(c in ('0','200','1') for c in codes)
     verdict = "rejected" if rejected else ("unknown" if not known else "accepted")
-    _append_audit({**base, "ok": verdict == "accepted", "code": code,
+    audited = _append_audit({**base, "ok": verdict == "accepted", "code": code,
                    "verdict": verdict, "keys": keys})
     if verdict == "rejected":
         raise SendRejected(f"发送被服务端拒绝（业务码 {code} / 成功标志异常）。{unknown}")
@@ -1112,6 +1123,7 @@ def send_message(cfg: dict, group: dict, content: str = "",
                          + unknown)
     return {
         "ok": True, "code": code, "verdict": verdict, "group": group.get("name"),
+        'audit_failed': audited is False,
         'mid': str(payload.get('mid') or (payload['data'].get('mid') if isinstance(payload.get('data'), dict) else '') or ''),
         "length": len(text), "media_count": len(media), "retried": False,
         "note": "不做本地回显；将立即做一次只读核对，确认消息是否回流。",
