@@ -31,6 +31,33 @@ DATA = diag_dir(ROOT)
 TITLE = "微博群聊客户端"
 
 
+def configure_rendering(args):
+    if '--software-rendering' not in args:
+        return
+    os.environ['QT_OPENGL'] = 'software'
+    flags = os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', '')
+    if '--disable-gpu' not in flags.split():
+        os.environ['QTWEBENGINE_CHROMIUM_FLAGS'] = (flags + ' --disable-gpu').strip()
+
+
+def monitor_rendering(page):
+    # 仅记录状态，不记录地址、正文或登录信息；不自动重载以保护草稿。
+    import logging
+    from logging.handlers import RotatingFileHandler
+    log = logging.getLogger('weibo.render')
+    if not log.handlers:
+        try:
+            log.propagate = False
+            handler = RotatingFileHandler(DATA / 'render.log', maxBytes=262144, backupCount=2, encoding='utf-8')
+            handler.setFormatter(logging.Formatter('%(asctime)s %(message)s'))
+            log.addHandler(handler)
+        except (OSError, TypeError):
+            return
+    mode = 'software' if '--disable-gpu' in os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS','').split() else 'default'
+    page.renderProcessTerminated.connect(lambda status,code: log.warning('chat renderer=%s exit=%s mode=%s',status.name,code,mode))
+    page.loadFinished.connect(lambda ok: None if ok else log.warning('chat load failed mode=%s',mode))
+
+
 def qwebchannel_js() -> str:
     # 必须先导入 QtWebChannel，:/qtwebchannel 的 qrc 资源才会注册到 QFile
     from PySide6.QtWebChannel import QWebChannel  # noqa: F401
@@ -81,6 +108,9 @@ def build_view(app, html: str, size: tuple[int, int] | None = None):
                     if answer != QMessageBox.Yes:
                         event.ignore(); return
                 self.draining=True
+                if self.reader_window is not None:
+                    self.reader_window.stopping=True
+                    self.reader_window.close()
                 api.begin_close()
                 self.setEnabled(False)
                 self.deadline = time.monotonic()+8
@@ -94,6 +124,7 @@ def build_view(app, html: str, size: tuple[int, int] | None = None):
     view.setWindowTitle(TITLE)
     view.resize(*(size or (1440, 880)))
     page = view.page()
+    monitor_rendering(page)
     attr = getattr(QWebEngineSettings.WebAttribute, "LocalContentCanAccessFileUrls", None)
     if attr is not None:
         page.settings().setAttribute(attr, True)
@@ -107,6 +138,13 @@ def build_view(app, html: str, size: tuple[int, int] | None = None):
     focus = agent_bridge.load_focus()
     runtime = web_runtime.Runtime(conn, focus)
     api = web_bridge.make_qt_api(web_bridge.BridgeData(conn, focus, runtime))
+    view.reader_window = None
+    def first_read(link):
+        # 仅在首次阅读时加载原生控件，避免增加主窗口冷启动开销。
+        from reader_window import attach_reader
+        attach_reader(view, api)
+        api.reader_handler(link)
+    api.reader_handler = first_read
     channel.registerObject("api", api)
     page.setWebChannel(channel)
 
@@ -177,6 +215,7 @@ def log_shot(info: dict):
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    configure_rendering(args)
     shot = None
     if "--shot" in args:
         i = args.index("--shot")

@@ -60,5 +60,5 @@
     "no_message_sending": true
   },
   "max_profile_lookups_per_run": 100,
-  "_comment": "仅供离线审查。勿提交配置、群信息或任何凭据。"
+  "_comment": "首次扫码后使用本机 config.json。勿提交登录信息、群资料或模型密钥。"
 }

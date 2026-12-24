@@ -2,17 +2,25 @@
 
 # Weibo Chat Desktop
 
-Read Weibo group chats on Windows, find the original conversation, or get one summary per day. **Reading and searching need neither an AI key nor permission to send messages.** The interface is in Simplified Chinese.
+Read group chats and shared Weibo posts on Windows, find the original conversation, or get one summary per day. **Reading and searching need neither an AI key nor permission to send messages.** The interface is in Simplified Chinese.
 
 [Download source ZIP](https://github.com/Ybtange/weibo-groupchat-desktop/archive/refs/heads/main.zip) → [Install](#install-and-run) → [Sign in](#sign-in-with-your-own-account) → [Receive messages](#receive-messages) → [Summarize](#daily-summaries)
 
 [简体中文](README.md) · [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
 
-> **Unofficial client.** The code uses undocumented APIs. Platform permission has not been verified. Use offline for review unless authorized. The online steps below apply only to authorized environments. See the [disclaimer](DISCLAIMER.md).
+This is a third-party client. Scan again when your Weibo session expires. [Usage notes and risks](DISCLAIMER.md)
 
 ![Sample book club chat with group list, messages and analysis controls](docs/assets/reader.png)
 
-## Features
+## Read a post without leaving the chat
+
+Click a supported Weibo post link in chat to open a separate reader while keeping the conversation available. Or choose 微博阅读 in the sidebar, paste a full post URL or numeric MID and press Enter. Shift-click a chat link to use your browser instead.
+
+- **Long posts and reposts:** Available full text expands automatically. The original appears separately. If only a summary loads, try 重试加载全文.
+- **Images:** Click a thumbnail for a larger image. Scroll to zoom, drag to pan and double-click for actual size. Press `Esc` to close the active dialog.
+- **Without signing in:** Choose 读公开页 to try Sina News. The reader may also check the same public post for missing images and labels the source. Public pages and image requests omit your Weibo session. Coverage varies.
+
+## Group chat features
 
 - **Read** messages, quotes and attachments. Zoom and pan images or preview videos.
 - **Search** the current group's archive with `Ctrl+F`. Select a result to see the surrounding messages.
@@ -61,7 +69,7 @@ Reception covers configured groups, not just the selected group. Search only cov
 
 1. Select a group, dates and keywords in AI总结助手 on the right. To export locally without AI, click 导出语料留档 and stop here.
 2. Open 模型设置 and save an OpenAI Chat Completions-compatible HTTPS endpoint, model name and API key.
-3. Try `每天用一段话总结主要观点和分歧。` (one paragraph per day on key points and disagreements) in 补充命令. Click AI一键分析. Review the destination, instructions and full text before confirming.
+3. Try `每天用一段话总结主要观点和分歧。` (one paragraph per day on key points and disagreements) in 补充命令. Click AI一键分析. Confirmation sends the selected messages and nicknames to your model provider. Review the destination, instructions and full text first.
 4. Each day gets a heading. Citations show nicknames; click 查看原文 to check the original message. Choose 保存结果 to keep the report; it is not saved automatically.
 
 ## Troubleshooting
@@ -79,8 +87,7 @@ Before upgrading, quit and back up the entire old folder. Extract the new versio
 ## Data and privacy
 
 - `config.json` may contain plain-text credentials. Keep it and the archives in `data/` private. Review exports before sharing.
-- The sample configuration disables polling, automatic reception, sending and AI analysis. It does not block network access. Fetching full messages may affect read status or offline delivery on other devices.
-- Local exports do not call a model. Before each AI request, review the endpoint, instructions and full text. Only confirmation sends the request. Names and messages may still identify people.
+- Pausing reception stops group queries, not manual post requests. If a send receipt is unclear, check the conversation in Weibo before sending again.
 
 <details>
 <summary>Development and testing</summary>

@@ -25,6 +25,7 @@
         </svg>
       </button>
       <div class="nav on" aria-disabled="true" title="当前视图：群聊消息"><svg class="ic"><use href="#i-chat"/></svg></div>
+      <button type="button" class="nav" id="btnReader" title="微博阅读 · 粘贴链接" aria-label="微博阅读" aria-haspopup="dialog"><svg class="ic" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg></button>
       <div class="nav toggled" id="btnToggleAi" role="button" aria-pressed="true"
            title="显示 / 隐藏右侧 AI 总结助手（窄窗口为抽屉）"><svg class="ic"><use href="#i-spark"/></svg></div>
       <div class="rail-sp"></div>
@@ -223,6 +224,12 @@
   <button class="primary modal-primary" id="receiveYes">确认接收全文</button><button id="receiveNo">取消</button>
 </div></div>
 <!-- 原图灯箱 -->
+<div class="modal" id="readerModal" hidden><section class="reader-card" role="dialog" aria-modal="true" aria-label="微博阅读">
+  <div class="reader-row"><strong>微博阅读</strong><button id="readerClose">返回群聊 ×</button></div>
+  <div class="reader-row"><input id="readerUrl" maxlength="2048" placeholder="粘贴微博详情链接或数字 MID" aria-label="微博链接"><button id="readerGo">阅读</button><button id="readerPublic" title="仅使用新浪新闻同编号公开页面，不发送登录信息">读公开页</button></div>
+  <div id="readerNote" role="status">支持微博长链接。图片异常时核对新浪新闻同帖配图；无登录状态时只读公开页。</div>
+  <div id="readerBody"></div>
+</section></div>
 <div class="modal lightbox" id="lightboxModal" hidden>
   <div class="lightbox-body">
     <button type="button" class="icon-btn lightbox-close" id="btnLightboxClose" title="关闭预览" aria-label="关闭预览"><svg class="ic sm"><use href="#i-close"/></svg></button>

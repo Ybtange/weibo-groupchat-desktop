@@ -4,8 +4,8 @@
 分层：
   BridgeData  纯 Python，不 import Qt，可直接单测；P2 起通过 web_runtime.Runtime
               承接联网动作与配置读取，但**凭据只在后端进程内**；
-  BridgeApi   QWebChannel 的 QObject 适配，只暴露一个 call(action, payload) Slot
-              （JSON 字符串进 / JSON 字符串出），扩展动作无需改 Qt 签名；
+  BridgeApi   QWebChannel 的 QObject 适配，call 处理 JSON 请求，
+              openReader 仅打开阅读窗口；原生后台任务不向网页暴露。
               耗时/联网动作走后台线程 + state Signal 推送，不阻塞 UI 线程。
 
 Qt 桥接安全契约：
@@ -52,14 +52,14 @@ ACTIONS = ("bootstrap", "groups", "messages", "history_search", "stats", "dates"
            "analyze_preview", "snapshot_text", "cancel_preview", "ai_analyze", "ai_status", "model_config", "model_save",
            "report_tokens", "result_save", "fetch_media", "open_link",
            # P7：任意附件分类、视频预览/播放、文件下载后交系统默认程序
-           "open_media")
+           "open_media", "read_post")
 
 # 需要后台线程执行的动作：联网或文件 I/O，避免阻塞 Qt UI 线程。
 # 结果统一经 BridgeApi.state 以 {"type":"task_done","action":...,"result":...} 推送。
 ASYNC_ACTIONS = frozenset({
     "poll", "send", "export", "send_verify", "attachments", "login_start",
     "login_check", "login_cancel",
-    "sync_faces", "ai_analyze", "model_save", "result_save", "fetch_media",
+    "sync_faces", "ai_analyze", "model_save", "result_save", "fetch_media", "read_post",
 })
 
 
@@ -400,6 +400,8 @@ class BridgeData:
             if action == "result_save":
                 return {"ok": True, **self.runtime.save_result(
                     str(p.get("text") or ""))}
+            if action == "read_post":
+                return self.runtime.read_post(str(p.get('url') or '')[:2048], p.get('public') is True)
             if action == "fetch_media":
                 r = {"ok": True, **self.runtime.fetch_media(p.get("fid", ""))}
                 if r.get("ok"):
@@ -498,7 +500,7 @@ def make_qt_api(data: BridgeData):
             # Qt Signal 跨线程 emit 会排队回主线程，不阻塞工作线程
             self.state.emit(json.dumps(obj, ensure_ascii=False, default=str))
 
-        def submit(self, action: str, payload: dict | None = None) -> dict:
+        def submit(self, action: str, payload: dict | None = None, *, completion=None, native_job=None) -> dict:
             """后台执行异步动作；同一动作并发时拒绝第二次，避免重复发言/轮询。"""
             p = payload or {}
             with self._lock:
@@ -512,14 +514,18 @@ def make_qt_api(data: BridgeData):
                 try:
                     if self._closing:
                         return
-                    self._emit({"type": "task_started", "action": action})
-                    result = self.bridge.dispatch(action, p)
+                    if completion is None:
+                        self._emit({"type": "task_started", "action": action})
+                    result = native_job() if native_job is not None else self.bridge.dispatch(action, p)
                 except Exception as e:  # noqa: BLE001
                     result = {"ok": False, "error": web_runtime._public_error(e)}
                 finally:
                     with self._lock:
                         self._busy.discard(action)
                 if self._closing:
+                    return
+                if completion is not None:
+                    completion(result)
                     return
                 self._emit({"type": "task_done", "action": action, "result": result})
                 if action == 'poll' and p.get('timer') and result.get('ok'):
@@ -549,6 +555,14 @@ def make_qt_api(data: BridgeData):
                     self._busy.discard(action)
                     return {'ok':False,'accepted':False,'error':'后台任务未启动，请检查系统资源'}
             return {"ok": True, "accepted": True, "action": action}
+
+        @Slot(str, result=bool)
+        def openReader(self, url):
+            handler = getattr(self, 'reader_handler', None)
+            if self._closing or not handler:
+                return False
+            handler(url[:2048])
+            return True
 
         @Slot(str, str, result=str)
         def call(self, action: str, payload: str) -> str:

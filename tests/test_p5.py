@@ -100,7 +100,9 @@ class SemanticRectification(unittest.TestCase):
     def test_S1_S2_only_bound_controls_in_rail(self):
         rail = HTML.split('<div class="rail">', 1)[1].split(
             "\n\n    <!-- 会话列表", 1)[0]
-        self.assertEqual(rail.count('class="nav'), 2)
+        self.assertEqual(rail.count('class="nav'), 3)
+        self.assertEqual(rail.count('id="btnReader"'), 1)
+        self.assertIn("$('btnReader').onclick=()=>openReader()", JS)
         self.assertEqual(rail.count('aria-disabled="true"'), 1)
         self.assertEqual(rail.count('role="button"'), 1)
         self.assertIn('id="btnToggleAi"', rail)

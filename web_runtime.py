@@ -937,6 +937,15 @@ class Runtime:
             return {"ok": False, "error": _public_error(e)}
 
     # ---- P6：按需媒体与可点击链接 ---------------------------------
+    def read_post(self, url, public=False, *, native=False):
+        from weibo_reader import Reader
+        try:
+            return Reader({} if public else self._cfg(), native=native).read(url)
+        except (ValueError, collector.CooldownRequired) as e:
+            return {'ok':False,'error':_public_error(e)}
+        except Exception:
+            return {'ok':False,'error':'正文或配图格式无法识别，请打开原帖查看'}
+
     def fetch_media(self, fid: Any) -> dict:
         """人工点击才下载；沿用固定素材域白名单、最小 Cookie 与账号级预算。"""
         key = str(fid or "").strip()

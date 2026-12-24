@@ -92,7 +92,10 @@
   }
 
   // ---- 会话列表：角标 = 未读，总条数降级为副文本 -----
+  let groupsDeferred=false;
   function renderGroups() {
+    if(!$('readerModal').hidden){groupsDeferred=true;return;}
+    groupsDeferred=false;
     $('groupCount').textContent = st.groups.length + ' 个';
     var q = String(st.groupQuery || '').toLowerCase();
     var shown = st.groups.filter(function (g) {
@@ -490,6 +493,7 @@
   }
   // 一次点击或一次自动批次最多补 6 个；串行、逐个经账号级预算，失败即停不重试
   function loadNextMedia(preferred) {
+    if(!preferred && !$('readerModal').hidden){st.autoMediaRunning=false;st.mediaBatch=0;return;}
     if (!preferred && (st.capabilities || {}).receive_mode === 'paused') { st.autoMediaRunning = false; return; }
     var ph = preferred && preferred.className.indexOf('busy') < 0
       ? preferred : document.querySelector(autoLoadSelector());
@@ -655,6 +659,7 @@
     e.preventDefault();
     if (hit.classList.contains('msg-link')) {
       var url = hit.getAttribute('data-url');
+      if(!e.shiftKey && /^https?:\/\/(?:(?:www\.|m\.)?weibo\.(?:com|cn)\/(?:\d+|detail|status)\/[A-Za-z0-9]{7,20}|www\.sina\.cn\/news\/detail\/\d+\.html)\/?(?:[?#]|$)/.test(url)){openReader(url);return;}
       call('open_link', { url: url }).then(function (d) {
         setStatus(d.ok ? '已调用系统浏览器打开链接' : '链接未打开：' + (d.error || '已拒绝'));
       })['catch'](function (err) { setStatus('链接未打开：' + err); });
@@ -874,7 +879,7 @@
   }
 
   // ---- 后台任务结果（state Signal） ----
-  var LABELS = { poll: '从微博拉取新消息', send: '发送消息', export: '生成分析语料留档',
+  var LABELS = { read_post: '读取微博', poll: '从微博拉取新消息', send: '发送消息', export: '生成分析语料留档',
     send_verify: '只读核对发送结果',
     login_start: '申请二维码', login_check: '查询扫码状态',
     login_cancel: '取消登录', ai_analyze: 'AI 分析群聊',
@@ -883,6 +888,7 @@
 
   function handleDone(action, r) {
     r = r || {};
+    if(action==='read_post'){showPost(r);setStatus(r.ok?'微博已加载':'微博未加载');return;}
     if (action === 'sync_faces') {
       if (r.faces) {
         faces=r.faces; paintFaces();
@@ -1424,7 +1430,79 @@
       call('login_check', {});
     }, 2500);
   }
+  function openReader(url) {
+    if(st.api && st.api.openReader){
+      st.api.openReader(url||'').then(ok=>{if(!ok)openInlineReader(url);}).catch(()=>openInlineReader(url));
+      return;
+    }
+    openInlineReader(url);
+  }
+  function openInlineReader(url){
+    $('readerModal').hidden=false;
+    if(url && !$('readerGo').disabled){$('readerUrl').value=url; readPost(false);}
+    else if(!$('readerGo').disabled){$('readerUrl').focus();$('readerUrl').select();}
+  }
+  function readPost(pub){
+    const url=$('readerUrl').value.trim();
+    if(!url || $('readerGo').disabled)return;
+    ['readerGo','readerPublic','readerUrl'].forEach(k=>$(k).disabled=true);
+    $('readerBody').replaceChildren(); $('readerNote').textContent='正在读取正文并核对图片…';
+    call('read_post',{url:url,public:pub}).then(r=>{if(!r.accepted)showPost(r);}).catch(()=>showPost({error:'客户端连接中断'}));
+  }
+  function showPost(r){
+    ['readerGo','readerPublic','readerUrl'].forEach(k=>$(k).disabled=false);
+    const body=$('readerBody'); body.replaceChildren();
+    if(!r.ok){$('readerNote').textContent=r.error||'读取失败';return;}
+    const add=(root,tag,text,cls)=>{const el=document.createElement(tag);el.textContent=text||'';if(cls)el.className=cls;root.append(el);return el;};
+    $('readerNote').textContent=r.posts[0].source==='微博'?'点击图片可放大。补全图会单独标注来源。':'新浪新闻公开页可能不含转发原文；如有缺失，请粘贴原博链接。';
+    r.posts.forEach((p,index)=>{
+      const card=add(body,'article','','reader-post');
+      add(card,'b',(index?'转发原文 · ':'')+p.author);
+      add(card,'small',[p.date,p.source,'MID '+p.mid].filter(Boolean).join('  ·  '));
+      add(card,'p',p.text || '（无文字正文）');
+      if(p.text_state==='full')add(card,'small','已展开全文');
+      else if(p.long){
+        const line=add(card,'div','','reader-row');
+        add(line,'small','全文暂未加载，当前显示摘要。');
+        add(line,'button','重试加载全文').onclick=()=>{
+          $('readerUrl').value=r.posts[0].mid;
+          readPost(false);
+        };
+      }
+      const pics=add(card,'div','','reader-pics');
+      p.images.forEach((im,i)=>{
+        const b=add(pics,'button');
+        if(im.uri){const img=add(b,'img');img.alt='第 '+(i+1)+' 张配图';img.src=im.uri;b.onclick=()=>openImage(im.uri);}
+        else {
+          b.disabled=true;
+          if(im.state==='redirect_placeholder'){
+            b.className='reader-redirect';
+            add(b,'small','第 '+(i+1)+' 张 · '+im.source+' · HTTP '+im.http_status);
+            add(b,'strong','服务端重定向至占位图');
+            add(b,'small','当前来源未返回实际图片，无法确认原图是否已删除。');
+            return;
+          }
+        }
+        const desc=im.size||({placeholder:'疑似占位图',missing:'未提供图片',denied:'不可访问',failed:'加载失败'})[im.state];
+        add(b,'small',(i+1)+' · '+im.source+' · '+desc);
+      });
+      const row=add(card,'div','','reader-row');
+      add(row,'small',p.count?'已显示 '+p.images.filter(x=>x.uri).length+' / '+p.count+' 张':'未返回配图');
+      add(row,'button','打开原帖').onclick=()=>call('open_link',{url:p.url});
+      add(row,'button','新浪新闻').onclick=()=>call('open_link',{url:p.news});
+    });
+  }
   function bind() {
+    $('btnReader').onclick=()=>openReader();
+    $('readerGo').onclick=()=>readPost(false); $('readerPublic').onclick=()=>readPost(true);
+    $('readerClose').onclick=()=>{
+      $('readerModal').hidden=true;
+      if(groupsDeferred)renderGroups();
+      scheduleAutoMedia();
+      $('btnReader').focus({preventScroll:true});
+    };
+    $('readerUrl').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();readPost(false);}};
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('readerModal').hidden&&$('lightboxModal').hidden)$('readerClose').click();},true);
     bindDates();
     $('groupFilter').addEventListener('input', function (e) {
       st.groupQuery = String(e.target.value || '').trim();
