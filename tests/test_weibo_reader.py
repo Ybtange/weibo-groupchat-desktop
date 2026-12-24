@@ -60,7 +60,7 @@ class ReaderTests(unittest.TestCase):
     def test_match(self):
         result=self.r.read(MID)
         im=result['posts'][0]['images'][0]
-        self.assertEqual((im['previous'],im['source']),('placeholder','新浪新闻补全'))
+        self.assertEqual((im['previous'],im['source']),('placeholder','新浪新闻'))
         self.assertNotIn('not-a-real-session',str(result))
 
     def test_mismatch(self):

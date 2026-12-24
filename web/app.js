@@ -1454,7 +1454,7 @@
     const body=$('readerBody'); body.replaceChildren();
     if(!r.ok){$('readerNote').textContent=r.error||'读取失败';return;}
     const add=(root,tag,text,cls)=>{const el=document.createElement(tag);el.textContent=text||'';if(cls)el.className=cls;root.append(el);return el;};
-    $('readerNote').textContent=r.posts[0].source==='微博'?'点击图片可放大。补全图会单独标注来源。':'新浪新闻公开页可能不含转发原文；如有缺失，请粘贴原博链接。';
+    $('readerNote').textContent=r.posts[0].source==='微博'?'点击图片可放大。部分配图缺失时也会尝试补齐。':'新浪新闻公开页可能不含转发原文；如有缺失，请粘贴原博链接。';
     r.posts.forEach((p,index)=>{
       const card=add(body,'article','','reader-post');
       add(card,'b',(index?'转发原文 · ':'')+p.author);

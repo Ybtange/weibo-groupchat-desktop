@@ -17,8 +17,8 @@ This is a third-party client. Scan again when your Weibo session expires. [Usage
 Click a supported Weibo post link in chat to open a separate reader while keeping the conversation available. Or choose 微博阅读 in the sidebar, paste a full post URL or numeric MID and press Enter. Shift-click a chat link to use your browser instead.
 
 - **Long posts and reposts:** Available full text expands automatically. The original appears separately. If only a summary loads, try 重试加载全文.
-- **Images:** Click a thumbnail for a larger image. Scroll to zoom, drag to pan and double-click for actual size. Press `Esc` to close the active dialog.
-- **Without signing in:** Choose 读公开页 to try Sina News. The reader may also check the same public post for missing images and labels the source. Public pages and image requests omit your Weibo session. Coverage varies.
+- **Images:** Click a thumbnail for a larger image. Scroll to zoom, drag to pan and double-click for actual size. Press `Esc` to close the active dialog. The reader also tries to load missing images.
+- **Without signing in:** Choose 读公开页 to read publicly available posts on Sina News.
 
 ## Group chat features
 

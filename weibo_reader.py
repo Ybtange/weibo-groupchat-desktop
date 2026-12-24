@@ -287,7 +287,7 @@ class Reader:
             page = self.article(mid)
             if page and len(page.images)==int(status['pic_num']):
                 for url in page.images[:MAX_PICS]:
-                    images.append(dict(self.load(url),source='新浪新闻同帖配图'))
+                    images.append(dict(self.load(url),source='新浪新闻'))
         for pid,url in entries[:MAX_PICS]:
             img = self.load(url)
             choices = variants.get(pid,[])
@@ -302,7 +302,7 @@ class Reader:
                 if alt:
                     other = self.load(alt)
                     if other['state']=='ready':
-                        img = dict(other,source='新浪新闻补全',previous=img['state'])
+                        img = dict(other,source='新浪新闻',previous=img['state'])
                     elif other['state']=='redirect_placeholder':
                         img = dict(other,source='新浪新闻',previous=img['state'])
             if self.native and img['state'] in ('ready','failed'):
