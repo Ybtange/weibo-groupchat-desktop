@@ -213,6 +213,12 @@ svg.ic.lg{width:22px;height:22px}
   font-size:11.5px;line-height:1.65;color:var(--ink2);white-space:pre-wrap;word-break:break-word}
 .quote-panel .qn{font-size:10px;font-weight:700;color:var(--brand-strong);margin-bottom:4px}
 .quote-panel + .quote-panel{margin-top:6px}
+.quote-panel .quote-option{margin-top:6px;padding:6px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.quote-option .mediathumb{max-width:min(160px,100%);max-height:120px;object-fit:contain;display:block}
+.quote-option .linkbox{margin-top:3px}
+.quote-panel summary{cursor:pointer;color:var(--brand-strong);margin-top:6px}
+.quote-panel .quote-warning{font-weight:650;color:var(--ink2);border-left:3px solid var(--brand);padding:4px 8px;margin:5px 0;background:var(--brand-softer)}
+.quote-panel .quote-note{font-size:11px;color:var(--ink3)}
 .mediathumb{margin-top:9px;max-width:min(220px,100%);max-height:150px;border-radius:var(--r-md);
   border:1px solid var(--line);display:block;object-fit:cover}
 .linkcard{cursor:default}
@@ -460,13 +466,22 @@ svg.ic.lg{width:22px;height:22px}
 .media-placeholder.busy{opacity:.6;pointer-events:none}
 .media-placeholder .ph-ic{width:14px;height:14px}
 /* P7：视频预览卡 / 普通文件卡 */
-.media-video{position:relative;display:inline-block;margin-top:9px;cursor:pointer}
-.media-video .mediathumb{margin-top:0;cursor:pointer}
+/* 视频卡必须自有确定宽度：inline-block + 百分比 max-width 会形成循环依赖，
+   容器被压成 0×1，绝对定位的播放角标就会脱离预览图单独浮在消息行外。 */
+/* 宽度取视口比例而非父容器百分比，避免消息气泡宽度未定时再次塌陷 */
+.media-video{position:relative;display:inline-block;width:min(220px,24vw);height:150px;
+  margin-top:9px;cursor:pointer;overflow:hidden;border-radius:var(--r-md);
+  border:1px solid var(--line);background:var(--subtle)}
+.media-video .mediathumb{margin-top:0;width:100%;height:100%;max-width:none;max-height:none;
+  object-fit:cover;display:block;border:0;border-radius:0;cursor:pointer}
 .media-video .play-badge{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
-  width:34px;height:34px;border-radius:50%;background:rgba(16,20,28,.62);color:#fff;
-  display:flex;align-items:center;justify-content:center;font-size:13px;pointer-events:none}
-.media-video.busy{opacity:.6;pointer-events:none}
-.video-fallback{width:180px;height:110px;border-radius:var(--r-md);border:1px solid var(--line);
+  width:38px;height:38px;border-radius:50%;background:rgba(16,20,28,.68);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-size:14px;
+  box-shadow:0 2px 10px rgba(0,0,0,.28);pointer-events:none;z-index:1}
+.media-video:hover .play-badge{background:rgba(16,20,28,.86)}
+.media-video.busy{opacity:.65;pointer-events:none}
+.media-video.busy .play-badge{font-size:18px}
+.video-fallback{width:100%;height:100%;border:0;border-radius:0;
   background:var(--subtle);display:flex;align-items:center;justify-content:center;
   color:var(--ink3);font-size:11px}
 .media-file{display:flex;align-items:center;gap:9px;margin-top:9px;max-width:100%;

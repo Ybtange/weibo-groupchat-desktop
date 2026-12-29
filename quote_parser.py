@@ -44,6 +44,22 @@ def split_content(text: str | None) -> dict:
             "parsed": True, "raw": raw}
 
 
+def attachment_kind(segment: str) -> str | None:
+    """识别纯占位及网页版 @昵称:占位；昵称不用于确定来源。"""
+    body = str(segment or '').strip().lstrip('「').rstrip('」').strip()
+    for _ in range(32):
+        if not body.startswith('@'):
+            break
+        stripped = re.sub(r'^@[^:：\r\n]{1,64}[:：]\s*', '', body).lstrip('「')
+        if stripped == body:
+            return None
+        body = stripped
+    for name in ('微博', '图片'):
+        if body in (name, '[' + name + ']', '【' + name + '】'):
+            return name
+    return None
+
+
 def own_content(text: str | None) -> str:
     """该发送人本人的发言；无引用时即原文。"""
     return split_content(text)["own"]

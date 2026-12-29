@@ -108,6 +108,8 @@ def build_view(app, html: str, size: tuple[int, int] | None = None):
                     if answer != QMessageBox.Yes:
                         event.ignore(); return
                 self.draining=True
+                if self.video_window is not None:
+                    self.video_window.close()
                 if self.reader_window is not None:
                     self.reader_window.stopping=True
                     self.reader_window.close()
@@ -139,12 +141,19 @@ def build_view(app, html: str, size: tuple[int, int] | None = None):
     runtime = web_runtime.Runtime(conn, focus)
     api = web_bridge.make_qt_api(web_bridge.BridgeData(conn, focus, runtime))
     view.reader_window = None
+    view.video_window = None
     def first_read(link):
         # 仅在首次阅读时加载原生控件，避免增加主窗口冷启动开销。
         from reader_window import attach_reader
         attach_reader(view, api)
         api.reader_handler(link)
+    def first_play(key):
+        # 首次播放视频时才 import QtMultimedia，冷启动不加载解码后端。
+        from video_window import attach_player
+        attach_player(view, api)
+        return api.video_handler(key)
     api.reader_handler = first_read
+    api.video_handler = first_play
     channel.registerObject("api", api)
     page.setWebChannel(channel)
 

@@ -297,7 +297,8 @@
     URL_RE.lastIndex = 0;
     while ((m = URL_RE.exec(raw)) !== null) {
       if (m.index > pos) out += faceText(raw.slice(pos, m.index));
-      var u = m[0].replace(/[.,;，。；]+$/, '');
+      var u = m[0].replace(/[.,;，。；」』】]+$/, '');
+      if (!u) break;
       out += '<span class="msg-link" data-url="' + esc(u) + '" title="用系统浏览器打开">' +
         esc(u) + '</span>';
       pos = m.index + u.length;
@@ -363,7 +364,8 @@
       var pu = m.poster_uri || null, vu = m.uri || null;
       if (pu || vu) {
         return '<div class="media-video"' + mediaAttrs(m) +
-          ' data-video-uri="' + esc(vu || '') + '" title="点击播放视频">' +
+          ' data-video-uri="' + esc(vu || '') + '" data-key="' + esc(m.key || '') +
+          '" title="点击播放视频">' +
           (pu ? '<img class="mediathumb" alt="视频预览图" src="' + esc(pu) + '">'
               : '<div class="video-fallback">视频已缓存</div>') +
           '<span class="play-badge">▶</span></div>';
@@ -469,20 +471,46 @@
     if (box) { Array.prototype.forEach.call(
       el.parentNode.querySelectorAll('.quote-panel'), function (n) { n.remove(); }); return; }
     call('quotes', { mid: mid }).then(function (d) {
-      if (!d.ok || !d.found) return;
+      if (!d.ok || !d.found || !el.isConnected || el.parentNode.querySelector('.quote-panel')) return;
       (d.segments || []).forEach(function (seg, i) {
         var p = document.createElement('div');
         p.className = 'quote-panel';
-        p.innerHTML = '<div class="qn">引用 ' + (i + 1) + ' / ' + d.depth + '</div>' + esc(seg);
+        var kind = i === 0 && d.placeholder;
+        var html = '<div class="qn">引用 ' + (i + 1) + ' / ' + d.depth + '</div>';
+        if (!kind) {
+          html += contentHtml(seg);
+        } else {
+          function attachment(row, label) {
+            return '<div class="quote-option"><strong>' + label + '</strong> · ' + esc(row.user || '群成员') + ' · ' + esc(row.date || '') + ' ' + esc(row.hhmm || '') + linkHtml(row) + mediaHtml(row) + '</div>';
+          }
+          if (d.origin) {
+            html += attachment(d.origin, '引用原文');
+          } else {
+            var choices = d.candidates || [];
+            html += '<div class="quote-note">' + esc(seg) + ' · ' + esc(d.origin_note || '无法确认原消息') + '</div>';
+            if (choices.length) {
+              html += '<div class="quote-warning">网页端无法定位引用原文，候选仅为推测。</div>' + attachment(choices[0], '候选 1');
+              if (choices.length > 1) {
+                html += '<details><summary>查看其他 ' + (choices.length - 1) + ' 条候选</summary>';
+                choices.slice(1).forEach(function (item, j) { html += attachment(item, '候选 ' + (j + 2)); });
+                html += '</details>';
+              }
+            } else {
+              html += '<div class="quote-note">网页端无法定位引用原文，同群此前 30 分钟内未找到候选。</div>';
+            }
+          }
+        }
+        p.innerHTML = html;
+
         el.parentNode.appendChild(p);
       });
     })['catch'](function (e) { st.error = String(e); });
   }
   // 自动补缩略图只覆盖「图片 / GIF / 视频预览图」；文件与视频本体需人工点击。
   function autoLoadSelector() {
-    return '.media-placeholder:not(.busy)[data-cat="image"],' +
-           '.media-placeholder:not(.busy)[data-cat="gif"],' +
-           '.media-placeholder:not(.busy)[data-cat="video"][data-poster]';
+    return '.media-placeholder:not(.busy):not(.quote-panel *)[data-cat="image"],' +
+           '.media-placeholder:not(.busy):not(.quote-panel *)[data-cat="gif"],' +
+           '.media-placeholder:not(.busy):not(.quote-panel *)[data-cat="video"][data-poster]';
   }
   function scheduleAutoMedia() {
     if (window.__diagNoAutoMedia || st.autoMediaRunning || st.autoMediaStopped) return;
@@ -633,6 +661,36 @@
       e.preventDefault(); e.stopPropagation();
     },true);
   }
+  // QtWebEngine 官方构建未启用 H.264/AAC 专有编解码，<video> 对 mp4 会报
+  // MEDIA_ERR_SRC_NOT_SUPPORTED；优先交给独立 Qt 原生播放窗口，逐级降级。
+  function inlineVideoSupported(uri) {
+    var t = document.createElement('video');
+    if (/\.webm(?:[?#]|$)/i.test(String(uri || '')))
+      return !!t.canPlayType('video/webm; codecs="vp9, vorbis"');
+    return !!t.canPlayType('video/mp4; codecs="avc1.42E01E, mp4a.40.2"');
+  }
+  function openSystemVideo(key) {
+    if (!key) { setStatus('视频缓存文件名缺失，请重新加载视频'); return; }
+    call('open_media', { key: key }).then(function (d) {
+      setStatus(d.ok ? '已用系统播放器打开：' + (d.name || '')
+                     : '播放失败：' + (d.error || ''));
+    })['catch'](function (err) { fail(err); });
+  }
+  function launchVideo(key, uri) {
+    function fallback() {
+      if (uri && inlineVideoSupported(uri)) playVideo(uri);
+      else openSystemVideo(key);
+    }
+    if (st.api && st.api.playVideo) {
+      setStatus('正在打开视频播放器…');
+      st.api.playVideo(key || '').then(function (ok) {
+        if (ok) setStatus('视频已在独立播放窗口中打开');
+        else fallback();
+      })['catch'](fallback);
+      return;
+    }
+    fallback();
+  }
   function playVideo(uri) {
     if (!uri) { setStatus('视频尚未缓存，请稍后重试'); return; }
     if ($('lightboxModal').hidden) viewer.focus=document.activeElement;
@@ -670,15 +728,23 @@
     if (video) {
       if (video.classList.contains('busy')) return;
       var vu = video.getAttribute('data-video-uri');
-      if (vu) { playVideo(vu); return; }
+      if (vu) { launchVideo(video.getAttribute('data-key'), vu); return; }
       video.className = 'media-video busy';
+      var badge = video.querySelector('.play-badge');
+      if (badge) badge.textContent = '…';
+      setStatus('正在下载视频，请稍候…');
       call('fetch_media', { fid: video.getAttribute('data-fid'),
                             owner_fid: video.getAttribute('data-fid') }).then(function (d) {
         if (!d.ok && !d.accepted) {
           video.className = 'media-video';
+          if (badge) badge.textContent = '▶';
           setStatus('视频加载未受理：' + (d.error || ''));
         }
-      })['catch'](function (err) { video.className = 'media-video'; fail(err); });
+      })['catch'](function (err) {
+        video.className = 'media-video';
+        if (badge) badge.textContent = '▶';
+        fail(err);
+      });
       return;
     }
     if (hit.classList.contains('media-open')) {
@@ -958,7 +1024,10 @@
       if (node && node.classList.contains('media-video')) {
         node.className = 'media-video';
         node.setAttribute('data-video-uri', r.uri || '');
-        playVideo(r.uri);
+        node.setAttribute('data-key', r.key || '');
+        var vbadge = node.querySelector('.play-badge');
+        if (vbadge) vbadge.textContent = '▶';
+        launchVideo(r.key, r.uri);
       } else if (node && node.classList.contains('media-download')) {
         var card = node.parentNode;
         replaceNode(card, mediaItemHtml({

@@ -22,7 +22,8 @@ Click a supported Weibo post link in chat to open a separate reader while keepin
 
 ## Group chat features
 
-- **Read** messages, quotes and attachments. Zoom and pan images or preview videos.
+- **Quotes:** Placeholders such as 微博 or 图片 open the related post link or image. When the original cannot be identified, clearly labelled guesses are shown.
+- **Videos:** Click a preview to play in a separate window, or open it with the system player. Images can still be zoomed and dragged.
 - **Search** the current group's archive with `Ctrl+F`. Select a result to see the surrounding messages.
 - **Export** selected messages to a local file, or **summarize** them with a service compatible with OpenAI Chat Completions.
 

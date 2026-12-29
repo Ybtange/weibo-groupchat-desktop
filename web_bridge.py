@@ -24,6 +24,8 @@ from __future__ import annotations
 import json
 import re
 import threading
+import hashlib
+from functools import lru_cache
 from typing import Any
 
 import agent_bridge
@@ -242,12 +244,122 @@ class BridgeData:
                 "limit": lim, "group": group,
                 "total": store.count_rows(self.conn, group=group)}
 
+    def _quote_origin(self, r, kind, bounds):
+        """沿同群来源链解析；断链时仅保留最后确认的时间上界。"""
+        seen = {r['mid']}
+        if r['quote_depth'] > 32:
+            return None
+        for depth in reversed(range(r['quote_depth'])):
+            row = self.conn.execute('''SELECT m.* FROM quote_sources q JOIN messages m
+                ON m.mid=q.source_mid AND m.group_id=q.group_id
+                WHERE q.mid=? AND q.group_id=? AND m.ts<=? AND m.is_noise=0''',
+                (r['mid'], r['group_id'], r['ts'])).fetchone()
+            if not row or row['mid'] in seen:
+                return None
+            seen.add(row['mid'])
+            parent = quote_parser.annotate(store.row_to_dict(row))
+            if parent['quote_depth'] != depth or store.is_system_message(parent, store.system_senders(self.focus)):
+                return None
+            if depth:
+                quoted = quote_parser.quote_text(r['content']).strip()
+                if not (quoted.startswith('「') and quoted.endswith('」')):
+                    return None
+                inner = quoted[1:-1].strip()
+                if parent['content'].strip() not in (inner, re.sub(r'^@[^:：\r\n]{1,64}[:：]\s*', '', inner)):
+                    return None
+            r = parent
+            if depth:
+                bounds['end'] = r['ts']
+        return self._quote_attachment(r, kind)
+
+    @staticmethod
+    @lru_cache(maxsize=256)
+    def _cached_picture_digest(path, size, modified_ns):
+        with path.open('rb') as stream:
+            return hashlib.file_digest(stream, 'sha256').digest()
+
+    @classmethod
+    def _candidate_key(cls, value):
+        if isinstance(value, str):
+            import weibo_reader
+            return ('post', weibo_reader.post_id(value))
+        if value.get('available'):
+            try:
+                path = media_kinds.cached_path(value.get('key'))
+                if path:
+                    stat = path.stat()
+                    if stat.st_size:
+                        return ('bytes', cls._cached_picture_digest(path, stat.st_size, stat.st_mtime_ns))
+            except OSError:
+                pass
+        return ('fid', str(value['fid']))
+
+    def _quote_candidates(self, group_id, end, kind):
+        # 仅读本地，不把任何推测写入来源表。
+        field = 'links' if kind == '微博' else 'media'
+        rows = self.conn.execute(f'''SELECT * FROM messages WHERE group_id=? AND ts>=? AND ts<?
+            AND is_noise=0 AND {field} NOT IN ('','[]') ORDER BY ts DESC,mid DESC''',
+            (group_id, end-1800, end))
+        result, seen = [], set()
+        for row in rows:
+            item = store.row_to_dict(row)
+            if store.is_system_message(item, store.system_senders(self.focus)):
+                continue
+            if quote_parser.split_content(item['content'])['parsed']:
+                continue
+            candidate = self._quote_attachment(item, kind)
+            if candidate:
+                # 临时候选按阅读目标去重，保留最近一次分享；不影响精确原文。
+                unique = []
+                for value in candidate[field]:
+                    key = self._candidate_key(value)
+                    if key not in seen:
+                        seen.add(key)
+                        unique.append(value)
+                if not unique:
+                    continue
+                candidate[field] = unique
+                result.append(candidate)
+                if len(result) == 3:
+                    break
+        return result
+
+    def _quote_attachment(self, r, kind):
+        import weibo_reader
+        links, media = [], []
+        if kind == '微博':
+            for url in (r.get('links') or []):
+                if not isinstance(url, str) or not url.startswith(('https://','http://')):
+                    continue
+                try:
+                    weibo_reader.post_id(url)
+                except ValueError:
+                    continue
+                if url not in links:
+                    links.append(url)
+        else:
+            media = [m for m in self._row_view(r)['media'] if m['category'] in ('image','gif') and m['fid']]
+        if links or media:
+            return dict(user=r['user'], hhmm=r['hhmm'], date=r['date'], links=links, media=media)
+        return None
+
     def quotes(self, mid: str) -> dict:
         rows = store.query(self.conn, mids=[str(mid)], limit=1)
         if not rows:
             return {"mid": mid, "found": False, "segments": []}
         r = quote_parser.annotate(rows[0])
+        kind = quote_parser.attachment_kind((r['quote_segments'] or [''])[0])
+        bounds = {'end': r['ts']}
+        origin = self._quote_origin(r, kind, bounds) if kind else None
+        candidates = self._quote_candidates(r['group_id'], bounds['end'], kind) if kind and not origin else []
+        reason = ''
+        if kind and not origin:
+            if self.conn.execute('SELECT 1 FROM quote_sources WHERE mid=? AND group_id=?', (r['mid'],r['group_id'])).fetchone():
+                reason = '引用链不完整或原附件不可用'
+            else:
+                reason = '缺少原消息标识'
         return {"mid": mid, "found": True, "depth": r["quote_depth"],
+                "placeholder": kind, "origin": origin, "origin_note": reason, "candidates": candidates,
                 "segments": r["quote_segments"], "own": r["own_content"]}
 
     # ---- 本地媒体 ----------------------------------------------------
@@ -563,6 +675,17 @@ def make_qt_api(data: BridgeData):
                 return False
             handler(url[:2048])
             return True
+
+        @Slot(str, result=bool)
+        def playVideo(self, key):
+            """交独立 Qt 原生播放窗口；不可用时返回 False 由前端降级。"""
+            handler = getattr(self, 'video_handler', None)
+            if self._closing or not handler:
+                return False
+            try:
+                return bool(handler(str(key or '')[:256]))
+            except Exception:  # noqa: BLE001 - 桥接层不得把异常抛进 Qt 事件循环
+                return False
 
         @Slot(str, str, result=str)
         def call(self, action: str, payload: str) -> str:

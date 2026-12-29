@@ -60,6 +60,10 @@ def _serialized(fn):
     return inner
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS quote_sources (
+    mid TEXT PRIMARY KEY, group_id TEXT NOT NULL, source_mid TEXT NOT NULL,
+    CHECK(mid<>source_mid)
+);
 CREATE TABLE IF NOT EXISTS messages (
     mid         TEXT PRIMARY KEY,
     group_id    TEXT NOT NULL,
@@ -314,7 +318,10 @@ def normalize_row(raw: dict, group_id: str, group_name: str,
     if not isinstance(links, (list, tuple)):
         links = []
 
+    ann = raw.get('annotations')
+    source_mid = str(ann.get('source_msg_id') or '') if isinstance(ann, dict) else ''
     return {
+        'quote_source': source_mid if re.fullmatch('[1-9][0-9]{0,19}', source_mid) and source_mid != str(mid) and quote_parser.DIVIDER in content else None,
         "mid": str(mid),
         "group_id": str(group_id),
         "group_name": group_name,
@@ -353,10 +360,13 @@ def upsert_messages(conn: sqlite3.Connection, rows: Iterable[dict],
     """
     payload = []
     arrival = {}
+    relations = []
     for r in rows:
         if r is None:
             continue
         payload.append(tuple(r.get(c) for c in COLUMNS))
+        if r.get('quote_source'):
+            relations.append(r)
         if r.get('arrival'):
             arrival[r['mid']] = r['arrival']
     if not payload:
@@ -378,12 +388,22 @@ def upsert_messages(conn: sqlite3.Connection, rows: Iterable[dict],
            "links=CASE WHEN excluded.links<>'[]' THEN excluded.links ELSE messages.links END, "
            "hhmm=COALESCE(messages.hhmm, excluded.hhmm)")
     conn.executemany(sql, payload)
+    save_quote_sources(conn, relations)
     if arrival:
         conn.executemany('UPDATE messages SET arrival=? WHERE mid=?',
                          [(v,k) for k,v in arrival.items() if k not in existing])
     if commit:
         conn.commit()
     return new_count
+
+
+def save_quote_sources(conn, rows):
+    """只关联已归档且群、正文、发送人匹配的回复；随调用方事务提交。"""
+    values = [(r['quote_source'], r['mid'], r['group_id'], r['content'], r['from_uid'])
+              for r in rows if r and r.get('quote_source') and quote_parser.split_content(r['content'])['parsed']]
+    if values:
+        conn.executemany('''INSERT OR IGNORE INTO quote_sources(mid,group_id,source_mid)
+            SELECT mid,group_id,? FROM messages WHERE mid=? AND group_id=? AND content=? AND from_uid=?''', values)
 
 
 def row_to_dict(row: sqlite3.Row) -> dict:
